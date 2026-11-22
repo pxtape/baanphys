@@ -14,11 +14,12 @@ export type ClassroomStudentData = {
 
 export type ClassroomAdminData = { students: StudentRecord[]; setupRequired: boolean };
 
-type EnrollmentRow = { user_id: string; course_id: CourseId; unlocked_level: number };
+type EnrollmentRow = { user_id: string; course_id: CourseId; unlocked_level: number; torque_unlocked_steps?: number };
 type ItemRow = {
   id: string;
   course_id: CourseId;
   level_number: number;
+  sublevel?: number;
   kind: "video" | "homework" | "sheet";
   title: string;
   duration_minutes: number | null;
@@ -30,7 +31,7 @@ type ItemRow = {
 type LevelRow = { course_id: string; number: number; title: string; duration_minutes: number | null };
 
 function mapEnrollment(row: EnrollmentRow): Enrollment {
-  return { studentId: row.user_id, courseId: row.course_id, unlockedLevel: row.unlocked_level };
+  return { studentId: row.user_id, courseId: row.course_id, unlockedLevel: row.unlocked_level, torqueUnlockedSteps: row.torque_unlocked_steps };
 }
 
 export async function getClassroomStudentData(): Promise<ClassroomStudentData> {
@@ -46,9 +47,9 @@ export async function getClassroomStudentData(): Promise<ClassroomStudentData> {
 
   const [profileResult, enrollmentResult, itemResult, progressResult, levelsResult] = await Promise.all([
     supabase.from("classroom_accounts").select("display_name,username").eq("user_id", user.id).maybeSingle(),
-    supabase.from("classroom_enrollments").select("user_id,course_id,unlocked_level").eq("user_id", user.id),
+    supabase.from("classroom_enrollments").select("user_id,course_id,unlocked_level,torque_unlocked_steps").eq("user_id", user.id),
     // Keep Drive IDs out of the page payload. The authenticated media route resolves them per request.
-    supabase.from("classroom_items").select("id,course_id,level_number,kind,title,duration_minutes,recommended_minutes,instructions,drive_file_id").order("sort_order"),
+    supabase.from("classroom_items").select("id,course_id,level_number,sublevel,kind,title,duration_minutes,recommended_minutes,instructions,drive_file_id").order("sort_order"),
     supabase.from("classroom_progress").select("item_id").eq("user_id", user.id).eq("completed", true),
     supabase.from("classroom_levels").select("course_id,number,title,duration_minutes").order("number"),
   ]);
@@ -71,7 +72,7 @@ export async function getClassroomStudentData(): Promise<ClassroomStudentData> {
     },
     enrollments: setupRequired ? [] : ((enrollmentResult.data ?? []) as EnrollmentRow[]).map(mapEnrollment),
     items: setupRequired ? [] : ((itemResult.data ?? []) as ItemRow[]).map((item) => ({
-      id: item.id, courseId: item.course_id, levelNumber: item.level_number,
+      id: item.id, courseId: item.course_id, levelNumber: item.level_number, sublevel: item.sublevel,
       kind: item.kind, title: item.title, durationMinutes: item.duration_minutes,
       recommendedMinutes: item.recommended_minutes, driveFileId: null,
       instructions: item.instructions, hasMedia: Boolean(item.drive_file_id),
@@ -92,7 +93,7 @@ export async function getClassroomAdminData(): Promise<ClassroomAdminData> {
 
   const [profilesResult, enrollmentsResult] = await Promise.all([
     supabase.from("classroom_accounts").select("user_id,display_name,username").order("created_at"),
-    supabase.from("classroom_enrollments").select("user_id,course_id,unlocked_level"),
+    supabase.from("classroom_enrollments").select("user_id,course_id,unlocked_level,torque_unlocked_steps"),
   ]);
   if (profilesResult.error || enrollmentsResult.error) return { students: [], setupRequired: true };
   const enrollments = ((enrollmentsResult.data ?? []) as EnrollmentRow[]).map(mapEnrollment);
@@ -105,4 +106,3 @@ export async function getClassroomAdminData(): Promise<ClassroomAdminData> {
     setupRequired: false,
   };
 }
-

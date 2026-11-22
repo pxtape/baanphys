@@ -4,6 +4,7 @@ import {PHYSICS_CHAPTERS,type PhysicsChapterKey} from "@/lib/physics-visuals";
 import {ExplorerMark,ExplorerBadge} from "./ExplorerStudio";
 import {QuietCurrentLesson,QuietStudioStyles} from "./QuietStudio";
 import {CalendarDays,UserRound} from "lucide-react";
+import {TorqueLesson} from "./TorqueLesson";
 import {QuestionChecklist} from "./QuestionChecklist";
 
 import Link from "next/link";
@@ -91,9 +92,9 @@ const EXPEDITIONS = [
   { start: 32, end: 32, title: "อีกหนึ่งแรงที่มองไม่เห็น", topic: "แม่เหล็ก", note: "จุดหมายสุดท้ายของ Pre-POSN และจุดเริ่มต้นถัดไป", color: "#536695", paper: "#edf0f9", art: "magnet" },
 ];
 
-function LevelPathway({ levels, unlockedLevel, selectedLevel, completedItemIds, items, demo, onSelect, themed,courseId }: {
+function LevelPathway({ levels, unlockedLevel, selectedLevel, completedItemIds, items, demo, onSelect, themed,courseId,torqueUnlockedSteps=1 }: {
   levels: CourseLevel[]; unlockedLevel: number; selectedLevel: number | null;
-  courseId:CourseId;completedItemIds: string[]; items: LearningItem[]; demo: boolean; onSelect: (level: number) => void; themed: boolean;
+  torqueUnlockedSteps?:number;courseId:CourseId;completedItemIds: string[]; items: LearningItem[]; demo: boolean; onSelect: (level: number) => void; themed: boolean;
 }) {
   const sectionArt:Record<string,PhysicsChapterKey>={"Maths for Physics":"motion",Mechanics:"force","Mechanics of Rotation":"force",Electrostatics:"electric","Direct Current":"electric",Heat:"fluid",Thermodynamics:"gas",Wave:"light",Electromagnetic:"magnet","AC circuit":"electric","Quantum Mechanics":"light",Relativity:"motion"};
   const grouped=Array.from(new Set(levels.map(l=>l.section))).filter(Boolean).map(section=>{const rows=levels.filter(l=>l.section===section),art=sectionArt[section]??"motion",identity=PHYSICS_CHAPTERS[art];return {start:rows[0].number,end:rows.at(-1)!.number,title:section,topic:section,note:"",color:identity.color,paper:identity.paper,art};});
@@ -116,7 +117,8 @@ function LevelPathway({ levels, unlockedLevel, selectedLevel, completedItemIds, 
             const locked = level.number > unlockedLevel;
             const tasks = items.filter(item => item.levelNumber === level.number);
             const done = tasks.filter(item => completedItemIds.includes(item.id)).length;
-            const waiting = level.number === unlockedLevel && tasks.length > 0 && done === tasks.length;
+            const allStepsOpen = courseId !== "camp-2" || level.number !== 2 || torqueUnlockedSteps === 3;
+            const waiting = allStepsOpen && level.number === unlockedLevel && tasks.length > 0 && done === tasks.length;
             const current = level.number === unlockedLevel;
             const passedLevel = level.number < unlockedLevel;
             return <button id={`level-${level.number}`} key={level.number} type="button" disabled={locked} onClick={() => onSelect(level.number)} aria-pressed={selectedLevel===level.number} aria-label={`Level ${displayLevelNumber(courseId,level.number)} ${level.title}${locked ? " ยังไม่ปลดล็อก" : current ? " เลเวลปัจจุบัน" : " เปิดบทเรียน"}`} className={`quiet-level ${current?"is-current":""} relative flex min-h-28 items-center gap-3 rounded-2xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#167a72] ${current ? waiting ? "border-[#c5a56c] bg-[#fff7e4]" : "border-[#167a72] bg-[#edf7f1] shadow-[0_4px_0_#167a7220]" : locked ? "border-[#e4e8e0] bg-[#f7f8f4]" : "border-[#cbdccc] bg-white hover:-translate-y-0.5 hover:border-[#167a72]"}`}>
@@ -229,6 +231,10 @@ export function LessonPanel({ preview=false, userId,onQuestionCompletion, level,
       @media(prefers-reduced-motion:reduce) { .classroom-account-mark {animation:none} }
     `}</style>
   </section>;
+}
+
+function StudentLesson({torque,unlockedSteps,...props}:React.ComponentProps<typeof LessonPanel>&{torque:boolean;unlockedSteps:number}){
+  return torque?<TorqueLesson {...props} unlockedSteps={unlockedSteps}/>:<LessonPanel {...props}/>;
 }
 
 export function StudentClassroom({ expiredCourseIds=[],demo = false, user, enrollments: initialEnrollments, items, completedItemIds, setupRequired = false, courseLevels, directDrive = false }: StudentClassroomProps) {
@@ -347,10 +353,10 @@ export function StudentClassroom({ expiredCourseIds=[],demo = false, user, enrol
         <div className={`grid items-start gap-7 ${level ? "mx-auto max-w-[1120px]" : ""}`}>
           <div hidden={Boolean(level)} className="quiet-path-box min-w-0 rounded-2xl border border-[#e3e8dc] bg-[#fbfcfa] p-3 sm:p-5">
             <div className="quiet-map-caption mb-7 flex flex-wrap items-center justify-between gap-3 border-b border-[#e8ecdf] pb-5"><div className="flex items-center gap-2 text-[11px] text-[#7e8f70]"><Route size={15}/><span>แผนที่การเรียนของคุณ</span>{!level&&enrollment&&!expired && <a href={`#level-${currentLevel}`} className="rounded-full bg-white px-3 py-2 text-xs font-semibold text-[#167a72]">ไปด่านปัจจุบัน ↓</a>}</div><span className="font-mono text-[10px] text-[#9aa68b]">{enrollment?`${displayLevelNumber(selectedCourse.id,currentLevel)} / ${displayLevelNumber(selectedCourse.id,levels.at(-1)?.number??currentLevel)}`:"ดูโครงคอร์ส"}</span></div>
-            {(!enrollment||expired)&&<p role="status" className="mb-4 rounded-xl border border-[#e1d9c6] bg-[#fbf4e6] p-4 text-sm leading-7">{expired?"คอร์สถึงกำหนดต่ออายุแล้ว":"ดูโครงคอร์สได้ · ยังไม่มีสิทธิ์เข้าเรียน"} · วิดีโอ ชีท และ HW ยังล็อกอยู่ ติดต่อพี่เทปเพื่อเปิดสิทธิ์เรียน</p>}{levels.length > 0 ? <LevelPathway courseId={selectedCourse.id} themed={selectedCourse.id!=="tpho"} levels={levels} unlockedLevel={enrollment&&!expired?enrollment.unlockedLevel:0} selectedLevel={selectedLevel} items={courseItems} completedItemIds={completedIds} demo={demo} onSelect={openLevel}/> : <div className="py-16 text-center"><BookOpen size={30} className="mx-auto text-[#a5b192]"/><p className="mt-4 text-sm text-[#738463]">รอรายละเอียดเส้นทางคอร์สนี้</p><p className="mt-2 text-xs text-[#9ba68d]">ติวเตอร์กำลังจัดเตรียมเลเวลและเนื้อหา</p></div>}
+            {(!enrollment||expired)&&<p role="status" className="mb-4 rounded-xl border border-[#e1d9c6] bg-[#fbf4e6] p-4 text-sm leading-7">{expired?"คอร์สถึงกำหนดต่ออายุแล้ว":"ดูโครงคอร์สได้ · ยังไม่มีสิทธิ์เข้าเรียน"} · วิดีโอ ชีท และ HW ยังล็อกอยู่ ติดต่อพี่เทปเพื่อเปิดสิทธิ์เรียน</p>}{levels.length > 0 ? <LevelPathway torqueUnlockedSteps={enrollment?.torqueUnlockedSteps??1} courseId={selectedCourse.id} themed={selectedCourse.id!=="tpho"} levels={levels} unlockedLevel={enrollment&&!expired?enrollment.unlockedLevel:0} selectedLevel={selectedLevel} items={courseItems} completedItemIds={completedIds} demo={demo} onSelect={openLevel}/> : <div className="py-16 text-center"><BookOpen size={30} className="mx-auto text-[#a5b192]"/><p className="mt-4 text-sm text-[#738463]">รอรายละเอียดเส้นทางคอร์สนี้</p><p className="mt-2 text-xs text-[#9ba68d]">ติวเตอร์กำลังจัดเตรียมเลเวลและเนื้อหา</p></div>}
           </div>
           <div ref={detailRef} className="min-w-0 scroll-mt-5">
-            {level ? <LessonPanel userId={user.id} onQuestionCompletion={(itemId,done)=>setCompletedIds(previous=>done?Array.from(new Set([...previous,itemId])):previous.filter(id=>id!==itemId))} key={`${selectedCourseId}-${level.number}`} level={level} items={courseItems.filter((item) => item.levelNumber === level.number)} completedIds={completedIds} pendingItem={pendingItem} error={error} demo={demo} directDrive={directDrive} watermarkLabel={`${user.displayName} · ${user.username}`} onToggle={(itemId, completed) => void toggleTask(itemId, completed)} onClose={() => setSelectedLevel(null)}/> : null}
+            {level ? <StudentLesson torque={selectedCourseId==="camp-2" && level.number===2} unlockedSteps={enrollment?.torqueUnlockedSteps??1} userId={user.id} onQuestionCompletion={(itemId,done)=>setCompletedIds(previous=>done?Array.from(new Set([...previous,itemId])):previous.filter(id=>id!==itemId))} key={`${selectedCourseId}-${level.number}`} level={level} items={courseItems.filter((item) => item.levelNumber === level.number)} completedIds={completedIds} pendingItem={pendingItem} error={error} demo={demo} directDrive={directDrive} watermarkLabel={`${user.displayName} · ${user.username}`} onToggle={(itemId, completed) => void toggleTask(itemId, completed)} onClose={() => setSelectedLevel(null)}/> : null}
           </div>
         </div>
       </section> : <section className="mt-9 rounded-2xl border border-dashed border-[#dbe3d1] p-8 text-center"><LockKeyhole size={28} className="mx-auto text-[#99a785]"/><h2 className="mt-4 text-base font-semibold text-[#657d50]">ยังไม่มีคอร์สที่ปลดล็อก</h2><p className="mt-2 text-xs leading-6 text-[#95a086]">ติดต่อแอดมินเพื่อเปิดสิทธิ์คอร์สในบัญชีของคุณ</p></section>}

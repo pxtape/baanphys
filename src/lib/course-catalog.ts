@@ -20,6 +20,7 @@ export type CourseLevel = {
 };
 
 export type LearningItem = {
+  sublevel?: number;
   questionCount?: number | null;
   id: string;
   courseId: CourseId;
@@ -35,7 +36,7 @@ export type LearningItem = {
   instructions: string;
 };
 
-export type Enrollment = { studentId: string; courseId: CourseId; unlockedLevel: number };
+export type Enrollment = { studentId: string; courseId: CourseId; unlockedLevel: number; torqueUnlockedSteps?: number };
 export type StudentRecord = { classLevel?:string; schoolName?:string; posnCenter?:string; fullName?:string; additionalInfo?:string; additionalUpdatedAt?:string|null; profileUpdatedAt?:string|null; id: string; displayName: string; username: string; enrollments: Enrollment[] };
 
 export const COURSES: CourseDefinition[] = [
