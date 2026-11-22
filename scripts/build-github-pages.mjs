@@ -20,7 +20,7 @@ async function copy(relative, transform = (source) => source) { await write(rela
 for (const relative of [
   "src/app/studio-system.css", "src/components/classroom/StudioNavigation.tsx", "src/lib/physics-visuals.ts", "src/components/classroom/PhysicsIdentity.tsx", "src/components/classroom/ExplorerStudio.tsx", "src/components/classroom/QuietStudio.tsx", "src/components/classroom/AdminSecurity.tsx", "src/components/classroom/StudentAttention.tsx", "src/components/classroom/CourseReadiness.tsx", "src/components/classroom/ClassroomMaintenance.tsx", "src/components/classroom/ScheduleExceptionEditor.tsx", "src/lib/classroom-navigation.ts", "src/lib/classroom-rows.ts",
   "src/components/classroom/StudentProfile.tsx", "src/components/classroom/StudentPersonalInfo.tsx", "src/lib/learning-history.ts",
-  "src/components/classroom/QuestionChecklist.tsx", "src/lib/question-progress.ts",
+  "src/components/classroom/QuestionChecklist.tsx", "src/lib/question-progress.ts", "src/components/classroom/TorqueLesson.tsx",
   "src/components/classroom/StudentAdminHub.tsx", "src/components/classroom/StudentCourseAdmin.tsx", "src/components/classroom/StudentScheduleEditor.tsx", "src/components/classroom/StudyCharts.tsx", "src/components/classroom/MonthCalendar.tsx", "src/components/classroom/CalendarOverview.tsx", "src/lib/student-planning.ts",
   "src/components/classroom/TutorCalendar.tsx", "src/components/classroom/StudentSupport.tsx", "src/lib/tutor-calendar.ts",
   "src/components/classroom/StudyDashboard.tsx", "src/lib/study-tracking.ts",
@@ -73,4 +73,3 @@ const exitCode = await new Promise((resolve, reject) => {
 if (exitCode !== 0) process.exit(typeof exitCode === "number" ? exitCode : 1);
 await write("out/.nojekyll", "");
 console.log(`Pages artifact ready: ${path.join(output, "out")}`);
-
