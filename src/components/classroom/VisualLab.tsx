@@ -2,6 +2,7 @@
 
 import {useEffect, useRef, useState} from "react";
 import {getVisual} from "@/lib/visual-lab";
+import {getRelativePreset} from "@/lib/relative-motion";
 import {RelativeMotionLab} from "./RelativeMotionLab";
 
 type V = [number, number, number];
@@ -23,7 +24,7 @@ const cameraDefault={phi:2.3,az:.8,el:.53,zoom:1};
 export function VisualLab({id}:{id:string}) {
   const visual=getVisual(id);
   if(!visual)return null;
-  if(visual.id==="relative-motion")return <RelativeMotionLab/>;
+  if(getRelativePreset(visual.id))return <RelativeMotionLab key={visual.id} initialPreset={visual.id}/>;
   return <SpinningTop/>;
 }
 
