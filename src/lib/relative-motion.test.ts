@@ -1,4 +1,4 @@
-import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT,cameraTrail,destinationDisplacement} from "./relative-motion";
+import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT,cameraTrail,destinationDisplacement,velocityFromHead} from "./relative-motion";
 import {describe,expect,it} from "vitest";
 import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity,frameVelocities,velocityArrow} from "./relative-motion";
 
@@ -147,4 +147,12 @@ it("calculates displacement to a fixed ground destination with current and indep
   const camera={x:11,y:-3};
   const delta=relativeVelocity(relativeVelocity(destination,camera),relativeVelocity(positionAt(object,2,medium),camera));
   expect(delta).toEqual(result.vector);
+});
+
+it("converts the dragged relative arrow into the object's selected velocity basis",()=>{
+  const origin={x:100,y:100};
+  expect(velocityFromHead(DEFAULT_MOTION.A,origin,{x:100,y:52},12,{x:0,y:0})).toEqual({speed:4,direction:90});
+  expect(velocityFromHead(DEFAULT_MOTION.A,origin,{x:124,y:100},12,{x:5,y:0})).toEqual({speed:7,direction:0});
+  const medium={x:3,y:0},object={...DEFAULT_MOTION.A,speedBasis:"medium" as const};
+  expect(velocityFromHead(object,origin,{x:148,y:64},12,medium,medium)).toEqual({speed:5,direction:36.87});
 });
