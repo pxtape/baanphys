@@ -1,10 +1,11 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type CameraMode,type CameraState,type CameraTransition} from "@/lib/relative-motion";
+import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type CameraMode,type CameraState,type CameraTransition,type VectorId} from "@/lib/relative-motion";
 
 const ids = ["A","B"] as const;
-const colors = {A:"#2778b7",B:"#b86c2b"};
+const colors = {A:"#2778b7",B:"#b86c2b",ground:"#64748b"};
+const vectorIds=["A","B","ground"] as const;
 const rates=[.25,.5,1,2,4];
 const frames=["ground","A","B"] as const;
 const frameLabel=(frame:ReferenceFrame)=>frame==="ground"?"Ground":frame;
@@ -16,15 +17,32 @@ function NumberField({label,value,min,max,step,onCommit}:{label:string;value:num
   return <input aria-label={label} type="number" min={min} max={max} step={step} value={draft??value} className={numberClass} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==null&&draft.trim()!==""&&Number.isFinite(Number(draft)))onCommit(Math.min(max,Math.max(min,Number(draft))));setDraft(null);}} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape")setDraft(null);}}/>;
 }
 
+function VelocityVector({id,origin,velocity,scale,components}:{id:VectorId;origin:Vector2;velocity:Vector2;scale:number;components:boolean}){
+  const arrow=velocityArrow(origin,velocity,scale),color=colors[id];
+  if(!arrow)return null;
+  const {tip,elbow,head,length}=arrow;
+  return <g pointerEvents="none" aria-label={`${frameLabel(id)} velocity vector`} data-testid={`velocity-vector-${id}`}>
+    {components&&Math.abs(tip.x-origin.x)>1&&Math.abs(tip.y-origin.y)>1&&<g opacity={.7} stroke={color} strokeDasharray="4 3" fill="none" strokeWidth={1.25}><path d={`M ${origin.x} ${origin.y} H ${elbow.x} V ${tip.y}`}/>{Math.abs(elbow.x-origin.x)>30&&<text x={(origin.x+elbow.x)/2} y={origin.y+13} stroke="none" fill={color} fontSize={10} textAnchor="middle">vₓ</text>}{Math.abs(tip.y-elbow.y)>30&&<text x={elbow.x+6} y={(tip.y+elbow.y)/2} stroke="none" fill={color} fontSize={10}>vᵧ</text>}</g>}
+    {length>=10&&<line x1={origin.x} y1={origin.y} x2={tip.x} y2={tip.y} stroke="white" strokeWidth={5.3} strokeLinecap="round"/>}
+    <line x1={origin.x} y1={origin.y} x2={tip.x} y2={tip.y} stroke={color} strokeWidth={Math.min(2.5,length*.4)} strokeLinecap="round"/>
+    <polygon points={head.map(p=>`${p.x},${p.y}`).join(" ")} fill={color}/>
+  </g>;
+}
+
 export function RelativeMotionLab(){
   const [motion,setMotion]=useState<GroundMotion>(DEFAULT_MOTION);
   const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[rate,setRate]=useState(1),[radius,setRadius]=useState(30);
   const [maxTime,setMaxTime]=useState(30),[cameraOrigin,setCameraOrigin]=useState<CameraState>(GROUND_CAMERA),[transitions,setTransitions]=useState<CameraTransition[]>([]),[mode,setMode]=useState<CameraMode>("velocity"),[transitionDuration,setTransitionDuration]=useState(3);
+  const [vectorScale,setVectorScale]=useState(12),[visibleVectors,setVisibleVectors]=useState<Record<VectorId,boolean>>({A:true,B:true,ground:true}),[components,setComponents]=useState(false);
   const [size,setSize]=useState({width:640,height:340});
   const svg=useRef<SVGSVGElement>(null),wrapper=useRef<HTMLDivElement>(null);
   const timeRef=useRef(0),drag=useRef<{id:ObjectId;offset:Vector2}|null>(null);
   const {width,height}=size,scale=Math.max(.001,(Math.min(width,height)/2-18)/radius),cx=width/2,cy=height/2;
   const camera=cameraAt(cameraOrigin,transitions,time);
+  const velocities=frameVelocities(motion,camera.velocity);
+  const speedOf=(id:VectorId)=>Math.hypot(velocities[id].x,velocities[id].y);
+  const largestSpeed=Math.max(...vectorIds.filter(id=>visibleVectors[id]).map(speedOf),0);
+  const maxLegend=55/vectorScale,legendDecade=10**Math.floor(Math.log10(maxLegend)),legendSpeed=([5,2,1].find(n=>n*legendDecade<=maxLegend)??1)*legendDecade;
 
   useEffect(()=>{const element=wrapper.current;if(!element||typeof ResizeObserver==="undefined")return;const observer=new ResizeObserver(([entry])=>{setSize({width:Math.max(220,entry.contentRect.width),height:340});});observer.observe(element);return()=>observer.disconnect();},[]);
   useEffect(()=>{
@@ -57,9 +75,14 @@ export function RelativeMotionLab(){
   const worldOrigin=screen({x:0,y:0});
   const transitioning=camera.progress<1;
   const outOfView=ids.some(id=>{const {x,y}=screen(positionAt(motion[id],time));return x<16||x>width-16||y<16||y>height-16;});
+  // Ground has a uniform apparent velocity at every point. This is a representative
+  // arrow, not a tracked ground particle; the moving grid supplies the world motion.
+  const clamp=(value:number,min:number,max:number)=>min<=max?Math.max(min,Math.min(max,value)):value;
+  const groundDx=velocities.ground.x*vectorScale,groundDy=-velocities.ground.y*vectorScale;
+  const groundAnchor={x:clamp(width*.24,20+Math.max(0,-groundDx),width-20-Math.max(0,groundDx)),y:clamp(58,38+Math.max(0,-groundDy),height-26-Math.max(0,groundDy))};
 
   return <section className="min-w-0 rounded-xl border border-[#dce5e1] bg-white p-3 text-[#27384a] sm:p-5" aria-label="Relative Motion interactive diagram">
-    <header className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">Relative Motion</h2><p className="mt-1 text-xs text-slate-500">Dynamic Reference Frame</p></div><span className="rounded-md bg-[#edf4ef] px-2.5 py-1 text-[11px] font-semibold text-teal-800">Milestone 2</span></header>
+    <header className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">Relative Motion</h2><p className="mt-1 text-xs text-slate-500">Dynamic Reference Frame · Velocity Vectors</p></div><span className="rounded-md bg-[#edf4ef] px-2.5 py-1 text-[11px] font-semibold text-teal-800">Milestone 3</span></header>
     <div className="mt-4 space-y-3 rounded-xl border border-[#dfe7eb] bg-[#f7faf9] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold">กรอบอ้างอิง</span><div role="group" aria-label="Reference frame" className="grid grid-cols-3 gap-1 rounded-lg bg-[#e8eeec] p-1">{frames.map(frame=><button key={frame} type="button" aria-pressed={camera.frame===frame} onClick={()=>chooseFrame(frame)} className={`min-w-14 rounded-md px-3 py-2 text-xs font-semibold ${camera.frame===frame?"bg-[#26394f] text-white":"text-slate-600 hover:bg-white"}`}>{frameLabel(frame)}</button>)}</div></div>
       <div className="grid gap-2 text-xs sm:grid-cols-[1fr_150px]"><label>โหมดกล้อง<select aria-label="Camera mode" className={numberClass} value={mode} onChange={e=>setMode(e.target.value as CameraMode)}><option value="velocity">เปลี่ยนเฉพาะความเร็ว</option><option value="center">เปลี่ยนความเร็วและจัดให้อยู่กลางจอ</option></select></label><label>เวลาเปลี่ยนกรอบ (s)<select aria-label="Transition duration" className={numberClass} value={transitionDuration} onChange={e=>setTransitionDuration(Number(e.target.value))}>{[1,2,3,4,5,8].map(n=><option key={n} value={n}>{n} s</option>)}</select></label></div>
@@ -74,15 +97,23 @@ export function RelativeMotionLab(){
         <text x={width-38} y={Math.max(14,Math.min(height-8,worldOrigin.y-8))} fill="#536b7c" fontSize={12}>xG (m)</text><text x={Math.max(5,Math.min(width-36,worldOrigin.x+8))} y={15} fill="#536b7c" fontSize={12}>yG (m)</text>{worldOrigin.x>=0&&worldOrigin.x<=width&&worldOrigin.y>=0&&worldOrigin.y<=height&&<text x={worldOrigin.x+5} y={worldOrigin.y+13} fill="#708396" fontSize={10}>O</text>}
         {camera.frame!=="ground"&&<g aria-label="Camera origin" opacity={.75}><circle cx={cx} cy={cy} r={8} stroke="#8195a5" strokeDasharray="2 3" fill="none"/><path d={`M ${cx-13} ${cy} h5 M ${cx+8} ${cy} h5 M ${cx} ${cy-13} v5 M ${cx} ${cy+8} v5`} stroke="#8195a5" strokeWidth={1.1}/></g>}
         {ids.map(id=>{const start=screen(motion[id].initial),end=screen(positionAt(motion[id],time));return <g key={id}><circle cx={start.x} cy={start.y} r={4} fill="none" stroke={colors[id]} strokeOpacity={.65}/><line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors[id]} strokeWidth={1.5} strokeOpacity={.65} strokeDasharray="4 5"/></g>;})}
-        {ids.map(id=>{const obj=motion[id],point=screen(positionAt(obj,time)),velocity=relativeVelocity(groundVelocity(obj),camera.velocity);return <g key={id} transform={`translate(${point.x} ${point.y})`} onPointerDown={event=>startDrag(id,event)} style={{cursor:"grab"}} aria-label={`Object ${id}`}><circle r={18} fill={colors[id]} fillOpacity={.10}/><circle r={12} fill={colors[id]} stroke="white" strokeWidth={1.7}/>{obj.speed>0&&<path transform={`rotate(${-obj.direction})`} d="M 16 -4 L 23 0 L 16 4 Z" fill={colors[id]}/>}<text textAnchor="middle" dominantBaseline="central" fill="white" fontSize={13} fontWeight={600}>{id}</text><text x={0} y={-23} textAnchor="middle" fontSize={12} fill={colors[id]} stroke="#f9fbfc" strokeWidth={3} paintOrder="stroke">{format(Math.hypot(velocity.x,velocity.y))} m/s</text></g>;})}
+        {visibleVectors.ground&&<g pointerEvents="none"><circle cx={groundAnchor.x} cy={groundAnchor.y} r={3.5} fill={colors.ground}/><VelocityVector id="ground" origin={groundAnchor} velocity={velocities.ground} scale={vectorScale} components={components}/><text x={Math.max(8,Math.min(width-115,groundAnchor.x-12))} y={groundAnchor.y-13} fill={colors.ground} fontSize={12} fontWeight={500} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke">Ground · {format(speedOf("ground"))} m/s</text></g>}
+        {ids.map(id=>{const point=screen(positionAt(motion[id],time));return <g key={id} transform={`translate(${point.x} ${point.y})`} onPointerDown={event=>startDrag(id,event)} style={{cursor:"grab"}} aria-label={`Object ${id}`}><circle r={20} fill="transparent"/><circle r={12} fill={colors[id]} fillOpacity={.11}/><circle r={5.5} fill={colors[id]} stroke="white" strokeWidth={1.3}/></g>;})}
+        {ids.map(id=>visibleVectors[id]&&<VelocityVector key={id} id={id} origin={screen(positionAt(motion[id],time))} velocity={velocities[id]} scale={vectorScale} components={components}/>)}
+        {ids.map(id=>{const point=screen(positionAt(motion[id],time)),label=`${id} · ${format(speedOf(id))} m/s`;if(point.x<0||point.x>width||point.y<0||point.y>height)return null;return <text key={id} x={Math.max(49,Math.min(width-49,point.x))} y={Math.max(16,Math.min(height-20,id==="A"?point.y-20:point.y+24))} textAnchor="middle" fontSize={12} fontWeight={600} fill={colors[id]} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke" pointerEvents="none">{label}</text>;})}
       </svg>
       <div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-slate-500">Grid: {step} m</div>
       <button type="button" onClick={fit} className="absolute right-2 top-2 rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-600 shadow-sm">Fit objects</button>
       {outOfView&&<div role="status" className="absolute bottom-2 right-2 rounded bg-white/95 px-2 py-1 text-[11px] text-amber-800">วัตถุออกนอกจอ · กด Fit objects</div>}
     </div>
+    <div className="mt-3 rounded-lg border border-[#dfe7eb] p-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2"><strong>Velocity vectors</strong><div className="flex flex-wrap gap-x-3 gap-y-2">{vectorIds.map(id=><label key={id} className="inline-flex items-center gap-1" style={{color:colors[id]}}><input type="checkbox" aria-label={`Show ${frameLabel(id)} vector`} checked={visibleVectors[id]} onChange={e=>setVisibleVectors(prev=>({...prev,[id]:e.target.checked}))}/>{frameLabel(id)}</label>)}<label className="inline-flex items-center gap-1"><input type="checkbox" aria-label="Show vector components" checked={components} onChange={e=>setComponents(e.target.checked)}/>องค์ประกอบ x, y</label></div></div>
+      <div className="mt-3 flex flex-wrap items-end gap-3"><label className="min-w-[120px] flex-1">สเกลเวกเตอร์ <span className="font-mono tabular-nums">{format(vectorScale)} px/(m/s)</span><input aria-label="Vector scale" className="block w-full accent-teal-700" type="range" min={-6} max={5} step={.125} value={Math.log2(vectorScale)} onChange={e=>setVectorScale(2**Number(e.target.value))}/></label><button type="button" className="rounded-lg border px-3 py-2" onClick={()=>setVectorScale(largestSpeed>0?Math.max(2**-6,Math.min(32,Math.min(width,height)*.24/largestSpeed)):12)}>Fit vectors</button></div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span className="inline-flex items-center gap-2"><svg width={Math.max(18,legendSpeed*vectorScale+3)} height={12} aria-hidden="true"><line x1={1} y1={6} x2={1+legendSpeed*vectorScale} y2={6} stroke="#64748b" strokeWidth={1.5}/><path d={`M ${1+legendSpeed*vectorScale} 6 l-5 -3 v6 Z`} fill="#64748b"/></svg>{Number(legendSpeed.toPrecision(4))} m/s</span><span className="font-mono tabular-nums">v Ground/C = ({format(velocities.ground.x)}, {format(velocities.ground.y)}) m/s</span></div>
+    </div>
     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs"><button type="button" onClick={()=>{if(timeRef.current>=maxTime)seek(0);setPlaying(p=>!p);}} className="rounded-lg bg-[#26394f] px-4 py-2 text-white">{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" onClick={reset} className="rounded-lg border px-3 py-2">↻ Reset</button><label className="flex items-center gap-1">Speed <select aria-label="Playback speed" value={rate} onChange={e=>setRate(Number(e.target.value))} className="rounded-lg border px-2 py-2">{rates.map(r=><option key={r} value={r}>{r}×</option>)}</select></label><span className="ml-auto font-mono tabular-nums">t = {time.toFixed(2)} s</span></div>
     <label className="mt-3 block text-xs text-slate-600">เวลา <input aria-label="Simulation time" type="range" min={0} max={maxTime} step={.05} value={time} className="block w-full accent-teal-700" onChange={e=>{setPlaying(false);seek(Number(e.target.value));}}/></label>
     <div className="mt-4 grid gap-3 sm:grid-cols-2">{ids.map(id=>{const object=motion[id],velocity=groundVelocity(object),pos=positionAt(object,time),relativePos=relativeVelocity(pos,camera.position),relativeVel=relativeVelocity(velocity,camera.velocity);return <fieldset key={id} className="min-w-0 rounded-xl border border-[#dfe7eb] p-3" aria-label={`Object ${id} settings`}><legend className="px-1 text-sm font-semibold" style={{color:colors[id]}}> วัตถุ {id} </legend><div className="grid grid-cols-2 gap-2 text-xs"><label>ตำแหน่ง x₀ (m)<NumberField label={`${id} initial x`} step={.1} min={-1000} max={1000} value={object.initial.x} onCommit={n=>editCoordinate(id,"x",n)}/></label><label>ตำแหน่ง y₀ (m)<NumberField label={`${id} initial y`} step={.1} min={-1000} max={1000} value={object.initial.y} onCommit={n=>editCoordinate(id,"y",n)}/></label><label>ความเร็ว (m/s)<NumberField label={`${id} speed`} min={0} max={200} step={.5} value={object.speed} onCommit={n=>edit(id,{speed:n})}/></label><label>ทิศทาง (°)<NumberField label={`${id} direction`} min={0} max={360} step={1} value={object.direction} onCommit={n=>edit(id,{direction:n})}/></label></div><input aria-label={`${id} heading slider`} type="range" min={0} max={360} step={1} value={object.direction} onChange={e=>edit(id,{direction:Number(e.target.value)})} className="mt-2 block w-full" style={{accentColor:colors[id]}}/><div className="mt-3 border-t pt-2 font-mono text-[11px] leading-6 text-slate-600 tabular-nums"><div>r = ({format(pos.x)}, {format(pos.y)}) m</div><div>v = ({format(velocity.x)}, {format(velocity.y)}) m/s</div><div className="mt-1 border-t pt-1 text-teal-800">r/C = ({format(relativePos.x)}, {format(relativePos.y)}) m</div><div className="text-teal-800">v/C = ({format(relativeVel.x)}, {format(relativeVel.y)}) m/s</div></div></fieldset>;})}</div>
-    <p className="mt-3 text-[11px] leading-5 text-slate-500">0° = +x, 90° = +y · r, v เทียบพื้นโลก; r/C, v/C เทียบกล้อง · เส้นประคือเส้นทางบนพื้นโลก · เลือกกรอบเพื่อเริ่มเปลี่ยนกล้อง โดยเวลาเปลี่ยนกรอบนับตามเวลาจำลอง · การแก้ค่าจะเริ่มต้นใหม่</p>
+    <p className="mt-3 text-[11px] leading-5 text-slate-500">0° = +x, 90° = +y · เวกเตอร์ทั้งหมดเทียบกล้องและใช้สเกลเดียวกัน · Ground เป็นเวกเตอร์ตัวแทนของทุกจุดบนพื้นโลก · เส้นประตามวัตถุคือเส้นทางบนพื้นโลก · r, v เทียบพื้นโลก; r/C, v/C เทียบกล้อง</p>
   </section>;
 }
