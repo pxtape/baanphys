@@ -61,3 +61,21 @@ export function switchCamera(origin:CameraState,transitions:CameraTransition[],m
   const correction=mode==="center"?relativeVelocity(target,velocityOnlyEnd):{x:0,y:0};
   return [...transitions.filter(t=>t.start<start),{start,duration,from,frame,velocity,correction}];
 }
+
+export type VectorId=ObjectId|"ground";
+export function frameVelocities(motion:GroundMotion,cameraVelocity:Vector2):Record<VectorId,Vector2> {
+  return {A:relativeVelocity(groundVelocity(motion.A),cameraVelocity),B:relativeVelocity(groundVelocity(motion.B),cameraVelocity),ground:relativeVelocity({x:0,y:0},cameraVelocity)};
+}
+
+// All arrows share one pixels-per-(m/s) scale, independent of scene zoom.
+// In SVG screen coordinates +y points down, hence the sign inversion.
+export function velocityArrow(origin:Vector2,velocity:Vector2,pixelsPerSpeed:number){
+  const magnitude=Math.hypot(velocity.x,velocity.y);
+  if(magnitude<1e-8)return null;
+  const delta={x:velocity.x*pixelsPerSpeed,y:-velocity.y*pixelsPerSpeed};
+  const tip=add(origin,delta),length=Math.hypot(delta.x,delta.y);
+  const direction=scale(delta,1/length),normal={x:-direction.y,y:direction.x};
+  const headLength=Math.min(11,length*.37),halfWidth=headLength*.47;
+  const base=add(tip,scale(direction,-headLength));
+  return {origin,tip,length,magnitude,elbow:{x:tip.x,y:origin.y},head:[tip,add(base,scale(normal,halfWidth)),add(base,scale(normal,-halfWidth))]};
+}
