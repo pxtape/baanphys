@@ -102,6 +102,13 @@ export function viewportCenter(camera:Vector2,view:MotionViewport):Vector2{
   return add(camera,view.offset);
 }
 
+// A destination is a point fixed in the ground frame. Subtracting the
+// object's ground position gives the same displacement in any translating frame.
+export function destinationDisplacement(destination:Vector2,object:MotionObject,time:number,medium:Vector2=ZERO_VELOCITY){
+  const vector=relativeVelocity(destination,positionAt(object,time,medium));
+  return {vector,distance:Math.hypot(vector.x,vector.y)};
+}
+
 // Sample the observer's actual time history, not the final velocity retroactively.
 // Constant-velocity portions are straight; resolve each (possibly interrupted)
 // transition separately so short ramps remain visible even on long timelines.
