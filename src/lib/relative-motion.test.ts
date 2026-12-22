@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity} from "./relative-motion";
+import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity,frameVelocities,velocityArrow} from "./relative-motion";
 
 describe("ground motion",()=>{
   it("interprets positive angles counterclockwise from +x",()=>{
@@ -19,6 +19,31 @@ describe("ground motion",()=>{
   });
   it("supports a future frame using vector subtraction",()=>{
     expect(relativeVelocity({x:6,y:2},{x:10,y:0})).toEqual({x:-4,y:2});
+  });
+});
+
+describe("velocity arrows",()=>{
+  it("uses one common relative frame for objects and ground",()=>{
+    const velocities=frameVelocities(DEFAULT_MOTION,{x:5,y:0});
+    expect(velocities.A).toEqual({x:0,y:0});expect(velocities.ground).toEqual({x:-5,y:0});
+    expect(velocities.B.x).toBeCloseTo(-5-3/Math.sqrt(2));expect(velocities.B.y).toBeCloseTo(3/Math.sqrt(2));
+  });
+  it("scales the arrow tip exactly and correctly projects +y upwards",()=>{
+    const arrow=velocityArrow({x:100,y:100},{x:3,y:4},10)!;
+    expect(arrow.tip).toEqual({x:130,y:60});expect(arrow.length).toBe(50);expect(arrow.elbow).toEqual({x:130,y:100});
+    expect(velocityArrow({x:100,y:100},{x:-3,y:-4},20)?.tip).toEqual({x:40,y:180});
+    expect(velocityArrow({x:100,y:100},{x:0,y:0},10)).toBeNull();
+  });
+  it("shrinks A's arrow and grows ground's arrow continuously at the same scale",()=>{
+    const history=switchCamera(GROUND_CAMERA,[],DEFAULT_MOTION,0,4,"A","velocity");
+    const start=frameVelocities(DEFAULT_MOTION,cameraAt(GROUND_CAMERA,history,0).velocity);
+    const mid=frameVelocities(DEFAULT_MOTION,cameraAt(GROUND_CAMERA,history,2).velocity);
+    const end=frameVelocities(DEFAULT_MOTION,cameraAt(GROUND_CAMERA,history,4).velocity);
+    expect(velocityArrow({x:0,y:0},start.A,12)?.length).toBe(60);
+    expect(velocityArrow({x:0,y:0},mid.A,12)?.length).toBe(30);
+    expect(velocityArrow({x:0,y:0},mid.ground,12)?.tip).toEqual({x:-30,y:0});
+    expect(velocityArrow({x:0,y:0},end.A,12)).toBeNull();
+    expect(velocityArrow({x:0,y:0},end.ground,12)?.length).toBe(60);
   });
 });
 
