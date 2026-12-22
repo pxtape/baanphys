@@ -6,6 +6,8 @@ import {QuietCurrentLesson,QuietStudioStyles} from "./QuietStudio";
 import {CalendarDays,UserRound} from "lucide-react";
 import {TorqueLesson} from "./TorqueLesson";
 import {QuestionChecklist} from "./QuestionChecklist";
+import {VisualLab} from "./VisualLab";
+import {getVisual, parseVisualInstructions} from "@/lib/visual-lab";
 
 import Link from "next/link";
 import {StudentSupport} from "./StudentSupport";
@@ -145,6 +147,8 @@ export function LessonPanel({ preview=false, userId,onQuestionCompletion, level,
   const questionTotal=questionItems.reduce((sum,i)=>sum+i.questionCount!,0);
   const questionDone=questionItems.reduce((sum,i)=>sum+(questionCounts[i.id]??0),0);
   const [openMedia, setOpenMedia] = useState<string | null>(items.find(item => (preview || item.kind === "video") && (item.hasMedia ?? Boolean(item.driveFileId)))?.id ?? null);
+  const [openVisual,setOpenVisual]=useState<string|null>(null);
+  const selectedVisual=getVisual(parseVisualInstructions(items.find(i=>i.id===openVisual)?.instructions??"").visualId);
   const [kindFilter,setKindFilter]=useState<"all"|LearningItem["kind"]>("all");
   const mediaItem=items.find(item=>openMedia===item.id||openMedia===`${item.id}:answer`||openMedia===`${item.id}:solution`);
   const answerOpen=Boolean(mediaItem&&openMedia===`${mediaItem.id}:answer`),solutionOpen=Boolean(mediaItem&&openMedia===`${mediaItem.id}:solution`);
@@ -179,12 +183,12 @@ export function LessonPanel({ preview=false, userId,onQuestionCompletion, level,
       <h3 className="mt-1 text-xl font-semibold leading-8 tracking-tight text-[#172b3a]">{level.title}</h3>
       {(level.durationMinutes != null || level.questionCount != null) && <div className="mt-3 flex items-center gap-1.5 text-[11px] text-[#7c8d7e]">{level.durationMinutes != null && <><Clock3 size={13}/>{formatStudyTime(level.durationMinutes)}</>}{level.questionCount != null ? `${level.durationMinutes != null ? " · " : ""}${level.questionCount} ข้อ` : ""}{demo && level.durationMinutes != null ? " · ตัวอย่าง" : ""}</div>}
     </div>
-    <div className="bp-reader-layout"><div className="bp-reader-viewer">            {mediaItem && !demo ? <><div ref={mediaWrapperRef} className="classroom-media-shell relative mt-4 overflow-hidden rounded-lg bg-[#172b3a]">
+    <div className="bp-reader-layout"><div className="bp-reader-viewer">            {selectedVisual ? <VisualLab key={selectedVisual.id} id={selectedVisual.id}/> : mediaItem && !demo ? <><div ref={mediaWrapperRef} className="classroom-media-shell relative mt-4 overflow-hidden rounded-lg bg-[#172b3a]">
               <iframe title={mediaTitle} src={directDrive && validMediaFile ? `https://drive.google.com/file/d/${mediaFileId}/preview` : `/courses/media/${encodeURIComponent(mediaItem.id)}${answerOpen ? "?variant=answer" : solutionOpen ? "?variant=solution" : ""}`} className={`classroom-media-frame ${!isVideo?"bp-pdf-frame":""} aspect-video w-full border-0`} allow={directDrive ? "fullscreen 'none'" : "fullscreen"} allowFullScreen={!directDrive} referrerPolicy="no-referrer" sandbox={isVideo ? "allow-scripts allow-same-origin allow-presentation" : "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox allow-downloads"}/>
               {isVideo && <div aria-hidden="true" className="absolute right-0 top-0 z-20 h-16 w-16 bg-transparent" onContextMenu={event => event.preventDefault()}/> }
               {directDrive && isVideo && <span className="classroom-account-mark pointer-events-none absolute z-10 max-w-[75%] rounded bg-black/25 px-3 py-2 text-[10px] text-white/70">{watermarkLabel}<br/>{new Date().toLocaleDateString("th-TH")}</span>}
               <div className="flex shrink-0 items-center justify-end bg-[#172b3a] px-3 py-2"><button type="button" onClick={() => void toggleMediaFullscreen()} className="inline-flex items-center gap-1.5 rounded border border-white/20 px-2.5 py-1.5 text-[10px] text-white hover:bg-white/10">{mediaFullscreen ? <Minimize size={12}/> : <Maximize size={12}/>} {mediaFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"}</button></div>
-            </div>{!isVideo && directDrive && validMediaFile && <a href={`https://drive.google.com/file/d/${mediaFileId}/view`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-[#167a72] underline">เปิด / ดาวน์โหลด {mediaTitle} ที่ Google Drive ↗</a>}{mediaError && <p role="alert" className="mt-2 text-[11px] leading-6 text-[#ad6246]">{mediaError}</p>}</> : <div className="bp-reader-placeholder"><BookOpen size={34}/><p>{demo?"พื้นที่เปิดวิดีโอและเอกสาร":"เลือกวิดีโอ ชีท หรือเฉลยเพื่อเปิดที่นี่"}</p><small>{demo?"ตัวอย่างนี้ยังไม่มีไฟล์จริง":"ดูไฟล์ไปพร้อมกับอัปเดตข้อที่ทำได้"}</small></div>}{mediaItem&&!demo&&<p className="bp-reader-title">{mediaTitle}</p>}</div><div className="bp-reader-content">
+            </div>{!isVideo && directDrive && validMediaFile && <a href={`https://drive.google.com/file/d/${mediaFileId}/view`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex text-xs font-semibold text-[#167a72] underline">เปิด / ดาวน์โหลด {mediaTitle} ที่ Google Drive ↗</a>}{mediaError && <p role="alert" className="mt-2 text-[11px] leading-6 text-[#ad6246]">{mediaError}</p>}</> : <div className="bp-reader-placeholder"><BookOpen size={34}/><p>{demo?"พื้นที่เปิดวิดีโอและเอกสาร":"เลือกวิดีโอ ชีท หรือเฉลยเพื่อเปิดที่นี่"}</p><small>{demo?"ตัวอย่างนี้ยังไม่มีไฟล์จริง":"ดูไฟล์ไปพร้อมกับอัปเดตข้อที่ทำได้"}</small></div>}{!selectedVisual&&mediaItem&&!demo&&<p className="bp-reader-title">{mediaTitle}</p>}</div><div className="bp-reader-content">
       <div className="bp-reader-tabs" role="group" aria-label="แสดงรายการตามประเภท">{([{kind:"all",label:"ทั้งหมด"},{kind:"video",label:"วิดีโอ"},{kind:"sheet",label:"ชีท"},{kind:"homework",label:"HW"}] as const).map(({kind,label})=><button key={kind} type="button" aria-pressed={kindFilter===kind} onClick={()=>setKindFilter(kind)}>{label} <span className="opacity-75">{kind==="all"?items.length:items.filter(i=>i.kind===kind).length}</span></button>)}</div>
       <div className="flex items-center justify-between"><h4 className="text-sm font-semibold">สิ่งที่ต้องทำในเลเวลนี้</h4><span className="rounded-full bg-[#edf3ec] px-2.5 py-1 text-[10px] text-[#6f8b72]">{doneCount} / {items.length}</span></div>
       <div className="mt-3 h-1 overflow-hidden rounded-full bg-[#eef1eb]"><div className="h-full rounded-full bg-[#167a72] transition-all" style={{ width: `${items.length ? doneCount / items.length * 100 : 0}%` }}/></div>
@@ -197,6 +201,8 @@ export function LessonPanel({ preview=false, userId,onQuestionCompletion, level,
           const isVideo = item.kind === "video";
           const hasQuestions = !isVideo && item.questionCount != null && item.questionCount > 0;
           const hasMedia = item.hasMedia ?? Boolean(item.driveFileId);
+          const {instructions,visualId}=parseVisualInstructions(item.instructions);
+          const visual=getVisual(visualId);
           return <article key={item.id} className="py-4">
             <div className="flex items-start gap-3">{!hasQuestions && <input type="checkbox" id={`task-${item.id}`} checked={checked} disabled={pendingItem !== null}
               onChange={(event) => onToggle(item.id, event.target.checked)} aria-label={`เรียนครบ ${item.title}`}
@@ -206,13 +212,14 @@ export function LessonPanel({ preview=false, userId,onQuestionCompletion, level,
                 {item.recommendedMinutes !== null && <p className="mt-1 text-[10px] leading-5 text-[#586954]">เวลาแนะนำ {formatStudyTime(item.recommendedMinutes)}</p>}
                 {!isVideo && item.questionCount == null && <p className="mt-2 text-[11px] text-[#71806a]">รอแอดมินกำหนดจำนวนข้อในไฟล์นี้ จึงจะแสดงปุ่มติ๊กทีละข้อ</p>}
                 {hasQuestions && <QuestionChecklist userId={userId} itemId={item.id} total={item.questionCount!} title={item.title} demo={demo} preview={preview} onCompletion={(done,count)=>{setQuestionCounts(previous=>({...previous,[item.id]:count}));onQuestionCompletion(item.id,done);}}/>}
-                {item.instructions && <p className="mt-2 whitespace-pre-line text-[11px] leading-6 text-[#71806a]">{item.instructions}</p>}
-                <button type="button" disabled={!hasMedia || demo} onClick={() => { setOpenMedia(openMedia === item.id ? null : item.id); setMediaError(""); }}
+                {instructions && <p className="mt-2 whitespace-pre-line text-[11px] leading-6 text-[#71806a]">{instructions}</p>}
+                {visual&&<button type="button" aria-pressed={openVisual===item.id} onClick={()=>{setOpenVisual(openVisual===item.id?null:item.id);setOpenMedia(null);}} className="mt-2 block rounded-md border border-teal-300 bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-800">Visual Lab: {visual.title}</button>}
+                <button type="button" disabled={!hasMedia || demo} onClick={() => { setOpenVisual(null); setOpenMedia(openMedia === item.id ? null : item.id); setMediaError(""); }}
                   className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[#dfe7d8] px-2.5 py-1.5 text-[10px] font-medium text-[#167a72] transition hover:bg-[#f3f7ee] disabled:cursor-default disabled:border-[#edf0e8] disabled:text-[#a0a895]">
                   {isVideo ? <CirclePlay size={12}/> : <FileText size={12}/>} {hasMedia && !demo ? openMedia === item.id ? isVideo ? "ซ่อนวิดีโอ" : "ซ่อนเอกสาร" : isVideo ? "เริ่มดูวิดีโอ" : item.kind === "sheet" ? "เปิดชีท" : "เปิดการบ้าน" : "รอเพิ่มไฟล์จริง"}
                 </button>
                 {!isVideo && directDrive && !demo && item.driveFileId && /^[a-zA-Z0-9_-]{10,200}$/.test(item.driveFileId) && <a href={`https://drive.google.com/file/d/${item.driveFileId}/view`} target="_blank" rel="noopener noreferrer" className="ml-3 inline-flex text-xs font-semibold text-[#167a72] underline">เปิด / ดาวน์โหลด PDF ที่ Google Drive ↗</a>}
-                {!isVideo && <div className="mt-3 rounded-lg bg-[#f1f5ef] p-3"><p className="mb-2 text-xs font-semibold text-[#34483d]">ดูเฉลย · เปิดได้ทันที</p><div className="flex flex-wrap gap-2">{([{key: "answer", label: "Answer only", file: item.answerFileId}, {key: "solution", label: "Full solution", file: item.solutionFileId}] as const).map(option => <button key={option.key} type="button" disabled={!option.file || demo} aria-pressed={openMedia === `${item.id}:${option.key}`} onClick={() => { setOpenMedia(openMedia === `${item.id}:${option.key}` ? null : `${item.id}:${option.key}`); setMediaError(""); }} className="rounded-lg border border-[#bbcebb] bg-white px-3 py-2 text-xs font-semibold text-[#167a72] disabled:opacity-50">{option.label}{!option.file ? " · รอเพิ่มไฟล์" : ""}</button>)}</div></div>}
+                {!isVideo && <div className="mt-3 rounded-lg bg-[#f1f5ef] p-3"><p className="mb-2 text-xs font-semibold text-[#34483d]">ดูเฉลย · เปิดได้ทันที</p><div className="flex flex-wrap gap-2">{([{key: "answer", label: "Answer only", file: item.answerFileId}, {key: "solution", label: "Full solution", file: item.solutionFileId}] as const).map(option => <button key={option.key} type="button" disabled={!option.file || demo} aria-pressed={openMedia === `${item.id}:${option.key}`} onClick={() => { setOpenVisual(null); setOpenMedia(openMedia === `${item.id}:${option.key}` ? null : `${item.id}:${option.key}`); setMediaError(""); }} className="rounded-lg border border-[#bbcebb] bg-white px-3 py-2 text-xs font-semibold text-[#167a72] disabled:opacity-50">{option.label}{!option.file ? " · รอเพิ่มไฟล์" : ""}</button>)}</div></div>}
               </div>
             </div>
 
