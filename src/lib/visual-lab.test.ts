@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest";
-import {formatVisualInstructions,getVisual,parseVisualInstructions} from "./visual-lab";
+import {formatVisualInstructions,getVisual,parseVisualInstructions,VISUAL_LAB} from "./visual-lab";
 
 describe("Visual Lab lesson attachment",()=>{
   it("round trips an attached diagram without changing lesson notes",()=>{
@@ -20,5 +20,10 @@ describe("Visual Lab lesson attachment",()=>{
     expect(parseVisualInstructions(stored)).toEqual({instructions:"Try the exercise",visualId:id});
     expect(getVisual(id)?.chapter).toBe("Kinematics");
     expect(getVisual("relative-motion")?.title).toBe("Relative Motion");
+  });
+  it("retires the train preset without breaking existing lesson links",()=>{
+    expect(VISUAL_LAB.some(v=>String(v.id)==="relative-motion-train")).toBe(false);
+    expect(getVisual("relative-motion-train")?.id).toBe("relative-motion");
+    expect(parseVisualInstructions("Existing note\n[baanphys-visual:relative-motion-train]")).toEqual({instructions:"Existing note",visualId:"relative-motion"});
   });
 });
