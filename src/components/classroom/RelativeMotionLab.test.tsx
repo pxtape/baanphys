@@ -17,11 +17,11 @@ it("updates coordinates from the time slider and resets to the edited initial st
   expect(a.getByText("v = (10.00, 0.00) m/s")).toBeInTheDocument();
   fireEvent.change(clock,{target:{value:"2"}});
   expect(a.getByText("r = (4.00, 5.00) m")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button",{name:/Reset/}));
+  fireEvent.click(screen.getByRole("button",{name:/Reset$/}));
   expect(a.getByText("r = (-16.00, 5.00) m")).toBeInTheDocument();
 });
 
-it("switches into A smoothly and centers the selected object in center mode",()=>{
+it("switches into A smoothly without recentering the camera",()=>{
   render(<RelativeMotionLab/>);
   const a=within(screen.getByRole("group",{name:"Object A settings"}));
   const clock=screen.getByRole("slider",{name:"Simulation time"});
@@ -32,10 +32,9 @@ it("switches into A smoothly and centers the selected object in center mode",()=
   fireEvent.change(clock,{target:{value:"4"}});
   expect(a.getByText("v/C = (0.00, 0.00) m/s")).toBeInTheDocument();
   expect(a.getByText("r/C = (-6.00, 5.00) m")).toBeInTheDocument();
-  fireEvent.change(screen.getByRole("combobox",{name:"Camera mode"}),{target:{value:"center"}});
-  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
-  fireEvent.change(clock,{target:{value:"8"}});
-  expect(a.getByText("r/C = (0.00, 0.00) m")).toBeInTheDocument();
+  expect(screen.queryByRole("combobox",{name:"Camera mode"})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Fit objects"}));
+  expect(a.getByText("r/C = (-6.00, 5.00) m")).toBeInTheDocument();
   expect(a.getByText("v/C = (0.00, 0.00) m/s")).toBeInTheDocument();
 });
 
@@ -102,4 +101,60 @@ it("loads an attached lesson preset, switches to teaching view and restores the 
   fireEvent.change(screen.getByRole("combobox",{name:"Scenario"}),{target:{value:"relative-motion-opposite"}});
   expect(screen.getByRole("combobox",{name:"Scene"})).toHaveValue("road");
   expect(screen.getByText("|v B/A| = 9.00 m/s")).toBeInTheDocument();
+});
+
+it("switches to Water and Wind frames using a half-second default",()=>{
+  render(<RelativeMotionLab initialPreset="relative-motion-river"/>);
+  const duration=screen.getByRole("combobox",{name:"Transition duration"});
+  expect(duration).toHaveValue("0.5");
+  const clock=screen.getByRole("slider",{name:"Simulation time"});
+  fireEvent.click(screen.getByRole("button",{name:"Water"}));
+  fireEvent.change(clock,{target:{value:"0.25"}});
+  expect(screen.getByText("v camera = (1.50, 0.00) m/s")).toBeInTheDocument();
+  fireEvent.change(clock,{target:{value:"0.5"}});
+  expect(screen.getByText("v camera = (3.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.queryByTestId("velocity-vector-medium")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Scene"}),{target:{value:"sky"}});
+  expect(screen.queryByRole("button",{name:"Water"})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Wind"}));
+  fireEvent.change(clock,{target:{value:"0.5"}});
+  expect(screen.getByText("v camera = (3.00, 0.00) m/s")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Scene"}),{target:{value:"concrete"}});
+  expect(screen.queryByRole("button",{name:"Wind"})).not.toBeInTheDocument();
+});
+it("pans and zooms independently of the physical frame, time and relative coordinates",()=>{
+  render(<RelativeMotionLab/>);
+  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
+  fireEvent.change(screen.getByRole("slider",{name:"Simulation time"}),{target:{value:"0.5"}});
+  const group=within(screen.getByRole("group",{name:"Object A settings"}));
+  const body=screen.getByLabelText("Object A",{selector:"g"});
+  const start=body.getAttribute("transform");
+  const position=group.getByText(/^r\/C =/).textContent;
+  const diagram=screen.getByRole("img");
+  fireEvent(diagram,new MouseEvent("pointerdown",{bubbles:true,clientX:10,clientY:20,button:0}));
+  fireEvent(diagram,new MouseEvent("pointermove",{bubbles:true,clientX:60,clientY:50,button:0}));
+  fireEvent(diagram,new MouseEvent("pointerup",{bubbles:true,clientX:60,clientY:50}));
+  expect(body.getAttribute("transform")).not.toBe(start);
+  const panned=body.getAttribute("transform");
+  fireEvent.click(screen.getByRole("button",{name:"Zoom in"}));
+  expect(body.getAttribute("transform")).not.toBe(panned);
+  expect(group.getByText(/^r\/C =/).textContent).toBe(position);
+  expect(group.getByText("v/C = (0.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.getByText("v camera = (5.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.getByRole("slider",{name:"Simulation time"})).toHaveValue("0.5");
+  fireEvent.click(screen.getByRole("button",{name:"Reset view"}));
+  expect(body.getAttribute("transform")).toBe(start);
+  fireEvent.wheel(diagram,{deltaY:-100});
+  expect(body.getAttribute("transform")).not.toBe(start);
+  fireEvent.click(screen.getByRole("button",{name:"Reset view"}));
+  function touch(type:string,id:number,x:number,y:number){
+    const event=new MouseEvent(type,{bubbles:true,clientX:x,clientY:y,button:0});
+    Object.defineProperty(event,"pointerId",{value:id});
+    fireEvent(diagram,event);
+  }
+  touch("pointerdown",1,120,100);touch("pointerdown",2,220,100);
+  touch("pointermove",2,280,100);
+  touch("pointerup",2,280,100);touch("pointerup",1,120,100);
+  expect(body.getAttribute("transform")).not.toBe(start);
+  expect(screen.getByText("v camera = (5.00, 0.00) m/s")).toBeInTheDocument();
 });
