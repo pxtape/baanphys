@@ -1,6 +1,7 @@
 import {fireEvent,render,screen,within,cleanup} from "@testing-library/react";
 import {afterEach,expect,it} from "vitest";
 import {RelativeMotionLab} from "./RelativeMotionLab";
+import {VisualLab} from "./VisualLab";
 import {sceneryOffset} from "./RelativeMotionScene";
 
 afterEach(cleanup);
@@ -79,4 +80,26 @@ it("selects scenes, icons and a fluid-referenced velocity independently",()=>{
 it("translates scenery by camera displacement and advects the fluid texture",()=>{
   expect(sceneryOffset({x:3,y:4},{x:0,y:0},2,10,200,100)).toEqual({x:70,y:90});
   expect(sceneryOffset({x:3,y:4},{x:2,y:1},2,10,200,100)).toEqual({x:110,y:70});
+});
+
+it("loads an attached lesson preset, switches to teaching view and restores the preset",()=>{
+  render(<VisualLab id="relative-motion-river"/>);
+  const settings=()=>within(screen.getByRole("group",{name:"Object A settings"}));
+  expect(screen.getByRole("combobox",{name:"Scenario"})).toHaveValue("relative-motion-river");
+  expect(screen.getByRole("combobox",{name:"Scene"})).toHaveValue("river");
+  expect(settings().getByText("v = (3.00, 4.00) m/s")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Teaching view"}));
+  expect(screen.queryByRole("group",{name:"Object A settings"})).not.toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Edit settings"})).toHaveAttribute("aria-pressed","true");
+  fireEvent.click(screen.getByRole("button",{name:"Step forward 0.5 seconds"}));
+  expect(screen.getByRole("slider",{name:"Simulation time"})).toHaveValue("0.5");
+  fireEvent.click(screen.getByRole("button",{name:"Edit settings"}));
+  const speed=settings().getByRole("spinbutton",{name:"A speed"});
+  fireEvent.change(speed,{target:{value:"7"}});fireEvent.blur(speed);
+  expect(settings().getByText("v = (3.00, 7.00) m/s")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Reload preset"}));
+  expect(settings().getByText("v = (3.00, 4.00) m/s")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Scenario"}),{target:{value:"relative-motion-opposite"}});
+  expect(screen.getByRole("combobox",{name:"Scene"})).toHaveValue("road");
+  expect(screen.getByText("|v B/A| = 9.00 m/s")).toBeInTheDocument();
 });
