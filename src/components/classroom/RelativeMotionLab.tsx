@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,DEFAULT_VIEWPORT,panViewport,zoomViewport,viewportCenter,cameraAt,switchCamera,cameraTrail,destinationDisplacement,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type MotionViewport,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
+import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,DEFAULT_VIEWPORT,panViewport,zoomViewport,viewportCenter,cameraAt,switchCamera,cameraTrail,destinationDisplacement,velocityFromHead,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type MotionViewport,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
 import {SceneArtwork,ObjectArtwork,SCENES,OBJECT_ICONS} from "./RelativeMotionScene";
 
 const ids = ["A","B"] as const;
@@ -45,6 +45,8 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   const svg=useRef<SVGSVGElement>(null),wrapper=useRef<HTMLDivElement>(null);
   const timeRef=useRef(0),drag=useRef<{id:ObjectId|"destination";pointerId:number;offset:Vector2}|null>(null);
   const pointers=useRef(new Map<number,Vector2>());
+  const vectorDrag=useRef<{id:ObjectId;pointerId:number;origin:Vector2;offset:Vector2;start:Vector2;object:MotionObject;motion:GroundMotion;camera:CameraState;medium:Vector2;scale:number;started:boolean}|null>(null);
+  const [activeVector,setActiveVector]=useState<ObjectId|null>(null);
   const {width,height}=size,baseScale=Math.min(width,height)/2-18,scale=baseScale/view.radius,cx=width/2,cy=height/2;
   const camera=cameraAt(cameraOrigin,transitions,time),center=viewportCenter(camera.position,view);
   const preset=getRelativePreset(presetId)??RELATIVE_PRESETS[0];
@@ -73,6 +75,7 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
     const element=svg.current;if(!element)return;
     const wheel=(event:WheelEvent)=>{
       event.preventDefault();
+      if(vectorDrag.current)return;
       const rect=element.getBoundingClientRect();
       const anchor={x:rect.width?(event.clientX-rect.left)*width/rect.width-cx:0,y:rect.height?(event.clientY-rect.top)*height/rect.height-cy:0};
       const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?height:1);
@@ -83,7 +86,7 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   },[width,height,cx,cy,baseScale]);
 
   function seek(value:number){timeRef.current=Math.max(0,Math.min(maxTime,value));setTime(timeRef.current);}
-  function reset(){setPlaying(false);seek(0);setCameraOrigin(GROUND_CAMERA);setTransitions([]);setMaxTime(30);}
+  function reset(){vectorDrag.current=null;setActiveVector(null);setPlaying(false);seek(0);setCameraOrigin(GROUND_CAMERA);setTransitions([]);setMaxTime(30);}
   function chooseFrame(frame:ReferenceFrame){const at=timeRef.current;setTransitions(previous=>switchCamera(cameraOrigin,previous,motion,at,transitionDuration,frame,"velocity",medium));setMaxTime(previous=>Math.max(previous,Math.ceil(at+transitionDuration+5)));setPlaying(true);}
   function loadPreset(id:string){
     const next=getRelativePreset(id);if(!next)return;
@@ -115,13 +118,13 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   }
   function setFlagAt(point:Vector2){setDestination({x:roundPosition(point.x),y:roundPosition(point.y)});}
   function startPan(event:React.PointerEvent<SVGSVGElement>){
-    if(event.button!==0||drag.current)return;
+    if(event.button!==0||drag.current||vectorDrag.current)return;
     if(placingDestination){setFlagAt(toWorld(event.clientX,event.clientY));setPlacingDestination(false);return;}
     pointers.current.set(event.pointerId,localPoint(event.clientX,event.clientY));
     svg.current?.setPointerCapture?.(event.pointerId);
   }
   function startDrag(id:ObjectId,event:React.PointerEvent<SVGGElement>){
-    if(placingDestination||event.button!==0||drag.current||pointers.current.size)return;
+    if(placingDestination||event.button!==0||drag.current||vectorDrag.current||pointers.current.size)return;
     event.stopPropagation();
     const point=positionAt(motion[id],time,medium),cursor=toWorld(event.clientX,event.clientY);
     const next=rebaseMotion(motion,time,medium);setPlaying(false);seek(0);setMotion(next);setCameraOrigin({...GROUND_CAMERA,position:camera.position});setTransitions([]);setMaxTime(30);
@@ -129,13 +132,37 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
     svg.current?.setPointerCapture?.(event.pointerId);
   }
   function startFlagDrag(event:React.PointerEvent<SVGGElement>){
-    if(placingDestination||event.button!==0||drag.current||pointers.current.size||!destination)return;
+    if(placingDestination||event.button!==0||drag.current||vectorDrag.current||pointers.current.size||!destination)return;
     event.stopPropagation();
     const cursor=toWorld(event.clientX,event.clientY);
     drag.current={id:"destination",pointerId:event.pointerId,offset:relativeVelocity(destination,cursor)};
     svg.current?.setPointerCapture?.(event.pointerId);
   }
+  function startVectorDrag(id:ObjectId,event:React.PointerEvent<SVGGElement>,origin:Vector2,tip:Vector2){
+    if(placingDestination||event.button!==0||drag.current||vectorDrag.current||pointers.current.size||camera.progress<1||camera.frame===id)return;
+    event.stopPropagation();event.preventDefault();
+    const cursor=localPoint(event.clientX,event.clientY);
+    setPlaying(false);
+    vectorDrag.current={id,pointerId:event.pointerId,origin,offset:relativeVelocity(tip,cursor),start:cursor,object:motion[id],motion:rebaseMotion(motion,time,medium),camera:{...camera,progress:1},medium,scale:vectorScale,started:false};
+    setActiveVector(id);
+    svg.current?.setPointerCapture?.(event.pointerId);
+  }
   function movePointer(event:React.PointerEvent<SVGSVGElement>){
+    const editing=vectorDrag.current;
+    if(editing){
+      if(event.pointerId!==editing.pointerId)return;
+      const point=localPoint(event.clientX,event.clientY);
+      if(!editing.started&&Math.hypot(point.x-editing.start.x,point.y-editing.start.y)<2)return;
+      const tip={x:point.x+editing.offset.x,y:point.y+editing.offset.y};
+      const change=velocityFromHead(editing.object,editing.origin,tip,editing.scale,editing.camera.velocity,editing.medium);
+      if(!editing.started){
+        // Start a fresh constant-velocity segment at the current physical positions;
+        // retain the observer's origin/velocity and the display viewport.
+        editing.started=true;seek(0);setCameraOrigin(editing.camera);setTransitions([]);setMaxTime(30);
+        setMotion({...editing.motion,[editing.id]:{...editing.motion[editing.id],...change}});
+      }else setMotion(previous=>({...previous,[editing.id]:{...previous[editing.id],...change}}));
+      return;
+    }
     const objectDrag=drag.current;
     if(objectDrag){
       if(event.pointerId!==objectDrag.pointerId)return;
@@ -158,6 +185,7 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
     }
   }
   function endPointer(event:React.PointerEvent<SVGSVGElement>){
+    if(vectorDrag.current&&vectorDrag.current.pointerId===event.pointerId){vectorDrag.current=null;setActiveVector(null);}
     if(drag.current?.pointerId===event.pointerId)drag.current=null;
     pointers.current.delete(event.pointerId);
   }
@@ -220,6 +248,16 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
         {ids.map(id=>visibleVectors[id]&&<VelocityVector key={id} id={id} origin={screen(positionAt(motion[id],time,medium))} velocity={velocities[id]} scale={vectorScale} components={components}/>)}
         {ids.map(id=>{const point=screen(positionAt(motion[id],time,medium)),label=`${id} · ${format(speedOf(id))} m/s`;if(point.x<0||point.x>width||point.y<0||point.y>height)return null;return <text key={id} x={Math.max(49,Math.min(width-49,point.x))} y={Math.max(16,Math.min(height-20,id==="A"?point.y-26:point.y+30))} textAnchor="middle" fontSize={12} fontWeight={600} fill={colors[id]} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke" pointerEvents="none">{label}</text>;})}
         {destination&&flagPoint&&<g data-testid="destination-flag" aria-label="Destination flag" transform={`translate(${flagPoint.x} ${flagPoint.y})`} onPointerDown={startFlagDrag} style={{cursor:"grab"}}><rect x={-8} y={-34} width={35} height={42} rx={5} fill="transparent"/><circle r={4} fill="white" stroke={destinationColor} strokeWidth={2}/><path d="M0 0 V-27" stroke="#453951" strokeWidth={2.2} strokeLinecap="round"/><path d="M1 -27 L21 -22 L1 -15 Z" fill={destinationColor} stroke="#654079" strokeWidth={1}/><text x={13} y={4} fill={destinationColor} fontSize={12} stroke="white" strokeWidth={3} paintOrder="stroke" fontWeight={600}>D</text></g>}
+        {!placingDestination&&!transitioning&&ids.map(id=>{
+          if(!visibleVectors[id]||camera.frame===id)return null;
+          const origin=screen(positionAt(motion[id],time,medium)),arrow=velocityArrow(origin,velocities[id],vectorScale),tip=arrow?.tip??origin;
+          if(tip.x<0||tip.x>width||tip.y<0||tip.y>height)return null;
+          return <g key={id} data-testid={`velocity-handle-${id}`} aria-label={`Drag ${id} velocity`} transform={`translate(${tip.x} ${tip.y})`} onPointerDown={event=>startVectorDrag(id,event,origin,tip)} style={{cursor:activeVector===id?"grabbing":"grab"}}>
+            <title>Drag {id} velocity magnitude and direction</title><circle r={14} fill="transparent"/>
+            <circle r={activeVector===id?8:6} fill={arrow?"none":"#fff"} stroke="white" strokeWidth={3}/>
+            <circle r={activeVector===id?8:6} fill="none" stroke={colors[id]} strokeWidth={1.5}/>
+          </g>;
+        })}
       </svg>
       {placingDestination&&<div role="status" className="pointer-events-none absolute inset-x-3 top-2 rounded-lg bg-[#f9f3fc]/95 p-2 text-center text-xs font-medium text-[#654079]">Tap or click to place D</div>}
       {showGrid&&<div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-slate-500">Grid: {step} m</div>}
@@ -229,7 +267,7 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
       <div className="space-y-3 p-3">
     <div className="flex flex-wrap items-center gap-2 text-xs"><button type="button" onClick={()=>{if(timeRef.current>=maxTime)seek(0);setPlaying(p=>!p);}} className="min-w-24 rounded-lg bg-[#26394f] px-4 py-2.5 font-semibold text-white">{playing?"Ⅱ Pause":"▶ Play"}</button><button type="button" onClick={reset} className="rounded-lg border bg-white px-3 py-2.5">↻ Reset</button><button type="button" onClick={()=>{setPlaying(false);seek(timeRef.current+.5);}} className="rounded-lg border bg-white px-3 py-2.5" aria-label="Step forward 0.5 seconds">+0.5 s</button><label className="flex items-center gap-1">Speed <select aria-label="Playback speed" value={rate} onChange={e=>setRate(Number(e.target.value))} className="rounded-lg border px-2 py-2">{rates.map(r=><option key={r} value={r}>{r}×</option>)}</select></label><span className="ml-auto rounded-md bg-[#e9eff2] px-2.5 py-2 font-mono font-semibold tabular-nums">t = {time.toFixed(2)} s</span></div>
     <label className="mt-2 block text-xs text-slate-600">เวลา <input aria-label="Simulation time" type="range" min={0} max={maxTime} step={.05} value={time} className="block w-full accent-teal-700" onChange={e=>{setPlaying(false);seek(Number(e.target.value));}}/></label>
-    <div className="flex flex-wrap items-center justify-between gap-2"><p className="max-w-sm text-[11px] leading-5 text-slate-500">Pan: drag background · Zoom: scroll / pinch. Drag A/B to reposition and restart.</p>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="max-w-sm text-[11px] leading-5 text-slate-500">Pan: drag background · Zoom: scroll / pinch. Drag a vector tip to edit speed and direction.</p>
       <div className="flex flex-wrap justify-end gap-1 text-xs text-slate-600">
         <button type="button" aria-label="Zoom out" onClick={()=>setView(v=>zoomViewport(v,1.25,{x:0,y:0},baseScale))} className="rounded-md border bg-white px-3 py-1.5 shadow-sm">−</button>
         <button type="button" aria-label="Zoom in" onClick={()=>setView(v=>zoomViewport(v,.8,{x:0,y:0},baseScale))} className="rounded-md border bg-white px-3 py-1.5 shadow-sm">+</button>
@@ -250,6 +288,7 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
       </div>
     <div className="border-t border-[#e4eaed] pt-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>Velocity vectors</strong><div className="flex flex-wrap gap-x-3 gap-y-2">{availableVectors.map(id=><label key={id} className="inline-flex items-center gap-1" style={{color:colors[id]}}><input type="checkbox" aria-label={`Show ${frameLabel(id)} vector`} checked={visibleVectors[id]} onChange={e=>setVisibleVectors(prev=>({...prev,[id]:e.target.checked}))}/>{id==="medium"?mediumLabel:frameLabel(id)}</label>)}<label className="inline-flex items-center gap-1"><input type="checkbox" aria-label="Show vector components" checked={components} onChange={e=>setComponents(e.target.checked)}/>องค์ประกอบ x, y</label></div></div>
+      <p className="mt-2 text-[11px] leading-5 text-slate-600">{activeVector?`Editing ${activeVector} velocity · motion paused`:"Drag A/B arrow tips to set velocity. Editing starts a new motion segment at the current positions. The observed object's own velocity is fixed at zero."}</p>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
         <span className="inline-flex items-center gap-2"><svg width={Math.max(18,legendSpeed*vectorScale+3)} height={12} aria-hidden="true"><line x1={1} y1={6} x2={1+legendSpeed*vectorScale} y2={6} stroke="#64748b" strokeWidth={1.5}/><path d={`M ${1+legendSpeed*vectorScale} 6 l-5 -3 v6 Z`} fill="#64748b"/></svg>{Number(legendSpeed.toPrecision(4))} m/s</span>
         <button type="button" className="rounded-lg border bg-white px-3 py-2" onClick={()=>setVectorScale(largestSpeed>0?Math.max(2**-6,Math.min(32,Math.min(width,height)*.24/largestSpeed)):12)}>Fit vectors</button>
