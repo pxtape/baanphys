@@ -1,3 +1,4 @@
+import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT} from "./relative-motion";
 import {describe,expect,it} from "vitest";
 import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity,frameVelocities,velocityArrow} from "./relative-motion";
 
@@ -91,4 +92,24 @@ describe("uniform fluid motion",()=>{
     expect(camera.velocity).toEqual({x:7,y:1});
     expect(frameVelocities(motion,camera.velocity,medium).medium).toEqual({x:-5,y:0});
   });
+});
+
+it("uses medium ground velocity without moving the observer to an arbitrary location",()=>{
+  const medium={x:3,y:4};
+  const history=switchCamera(GROUND_CAMERA,[],DEFAULT_MOTION,0,.5,"medium","velocity",medium);
+  const mid=cameraAt(GROUND_CAMERA,history,.25),end=cameraAt(GROUND_CAMERA,history,.5);
+  expect(mid.velocity).toEqual({x:1.5,y:2});
+  expect(end.velocity).toEqual(medium);
+  expect(end.position).toEqual({x:.75,y:1});
+  expect(frameVelocities(DEFAULT_MOTION,end.velocity,medium).medium).toEqual({x:0,y:0});
+});
+it("keeps the world point beneath the zoom anchor and translates the display without changing physical camera",()=>{
+  const pan=panViewport(DEFAULT_VIEWPORT,{x:30,y:15},150);
+  expect(pan.offset).toEqual({x:-6,y:3});
+  const zoom=zoomViewport(pan,.5,{x:20,y:-10},150);
+  expect(zoom.radius).toBe(15);
+  expect(zoom.offset).toEqual({x:-4,y:4});
+  const camera={x:2,y:1};
+  expect(viewportCenter(camera,zoom)).toEqual({x:-2,y:5});
+  expect(camera).toEqual({x:2,y:1});
 });
