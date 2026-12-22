@@ -1,4 +1,4 @@
-import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT,cameraTrail} from "./relative-motion";
+import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT,cameraTrail,destinationDisplacement} from "./relative-motion";
 import {describe,expect,it} from "vitest";
 import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity,frameVelocities,velocityArrow} from "./relative-motion";
 
@@ -135,4 +135,16 @@ it("keeps the world point beneath the zoom anchor and translates the display wit
   const camera={x:2,y:1};
   expect(viewportCenter(camera,zoom)).toEqual({x:-2,y:5});
   expect(camera).toEqual({x:2,y:1});
+});
+
+it("calculates displacement to a fixed ground destination with current and independent camera motion",()=>{
+  const destination={x:10,y:12};
+  const object={...DEFAULT_MOTION.A,speedBasis:"medium" as const};
+  const medium={x:2,y:1};
+  const result=destinationDisplacement(destination,object,2,medium);
+  expect(result.vector).toEqual({x:12,y:5});
+  expect(result.distance).toBe(13);
+  const camera={x:11,y:-3};
+  const delta=relativeVelocity(relativeVelocity(destination,camera),relativeVelocity(positionAt(object,2,medium),camera));
+  expect(delta).toEqual(result.vector);
 });
