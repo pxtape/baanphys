@@ -35,10 +35,16 @@ for (const file of files.filter((file) => /\.(js|html|txt)$/.test(file))) {
 }
 const login = await fs.readFile(path.join(directory, "login/index.html"), "utf8");
 if (!/<input\b[^>]*type="password"/.test(login)) throw new Error("Live login must include a password input");
+const home = await fs.readFile(path.join(directory, "index.html"), "utf8");
+if (!home.includes("ฟีดบ้านฟิสิกส์") || !home.includes(`href="${basePath}/courses/"`)) {
+  throw new Error("The homepage must show the public feed and link to the classroom");
+}
+const feedAdmin = await fs.readFile(path.join(directory, "admin/feed/index.html"), "utf8");
+if (!feedAdmin.includes("จัดการฟีด")) throw new Error("The feed admin route must be exported");
+await fs.access(path.join(directory, "learn/index.html"));
 const css = await Promise.all(files.filter((file) => file.endsWith(".css")).map((file) => fs.readFile(file, "utf8")));
 if (!css.some((content) => content.includes(".grid-cols-2") && content.includes(".min-h-screen"))) throw new Error("Expected classroom CSS not generated");
 if (!files.some(file=>/\.(ttf|woff2?)$/.test(file))) throw new Error("Self-hosted Thai font missing");
 await fs.access(path.join(directory,"studio/NotoSansThai-OFL.txt"));
 if (!css.some(content=>content.includes("--font-studio-sans")&&content.includes(".bp-reader-layout"))) throw new Error("Studio design system or font missing");
 console.log(`Verified ${htmlFiles.length} HTML files and ${checkedReferences} local links/assets; no server secrets; live login included.`);
-
