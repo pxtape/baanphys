@@ -109,6 +109,18 @@ export function destinationDisplacement(destination:Vector2,object:MotionObject,
   return {vector,distance:Math.hypot(vector.x,vector.y)};
 }
 
+// A dragged arrow is measured in camera coordinates (SVG +y points down).
+// Convert it to ground velocity, then into the object's selected velocity basis.
+export function velocityFromHead(object:MotionObject,origin:Vector2,tip:Vector2,pixelsPerSpeed:number,cameraVelocity:Vector2,medium:Vector2=ZERO_VELOCITY){
+  const apparent={x:(tip.x-origin.x)/pixelsPerSpeed,y:(origin.y-tip.y)/pixelsPerSpeed};
+  const ground=add(apparent,cameraVelocity);
+  const basis=object.speedBasis==="medium"?relativeVelocity(ground,medium):ground;
+  const magnitude=Math.hypot(basis.x,basis.y);
+  const speed=Math.round(Math.min(200,magnitude)*100)/100;
+  const direction=speed===0?object.direction:Math.round(((Math.atan2(basis.y,basis.x)*180/Math.PI+360)%360)*100)/100%360;
+  return {speed,direction};
+}
+
 // Sample the observer's actual time history, not the final velocity retroactively.
 // Constant-velocity portions are straight; resolve each (possibly interrupted)
 // transition separately so short ramps remain visible even on long timelines.
