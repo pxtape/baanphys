@@ -246,3 +246,49 @@ it("places and drags a flag without resetting the simulation",()=>{
   expect(clock).toHaveValue("2");
   expect(screen.getByText("v camera = (0.00, 0.00) m/s")).toBeInTheDocument();
 });
+
+function transformPoint(element:Element){
+  const match=element.getAttribute("transform")!.match(/translate\(([^ ]+) ([^)]+)\)/)!;
+  return {x:Number(match[1]),y:Number(match[2])};
+}
+function dragVelocity(id:"A"|"B",apparent:{x:number;y:number}){
+  const handle=screen.getByTestId(`velocity-handle-${id}`);
+  const start=transformPoint(handle),origin=transformPoint(screen.getByLabelText(`Object ${id}`,{selector:"g"}));
+  const diagram=screen.getByRole("img");
+  fireEvent(handle,new MouseEvent("pointerdown",{bubbles:true,clientX:start.x,clientY:start.y,button:0}));
+  fireEvent(diagram,new MouseEvent("pointermove",{bubbles:true,clientX:origin.x+apparent.x*12,clientY:origin.y-apparent.y*12,button:0}));
+  fireEvent(diagram,new MouseEvent("pointerup",{bubbles:true,clientX:origin.x+apparent.x*12,clientY:origin.y-apparent.y*12,button:0}));
+}
+it("drags an arrow tip to change speed and direction while retaining current positions",()=>{
+  render(<RelativeMotionLab/>);
+  const clock=screen.getByRole("slider",{name:"Simulation time"});
+  fireEvent.change(clock,{target:{value:"2"}});
+  const a=within(screen.getByRole("group",{name:"Object A settings"}));
+  const b=within(screen.getByRole("group",{name:"Object B settings"}));
+  const positionA=a.getByText(/^r =/).textContent,positionB=b.getByText(/^r =/).textContent;
+  dragVelocity("A",{x:0,y:8});
+  expect(a.getByRole("spinbutton",{name:"A speed"})).toHaveValue(8);
+  expect(a.getByRole("spinbutton",{name:"A direction"})).toHaveValue(90);
+  expect(a.getByText("v = (0.00, 8.00) m/s")).toBeInTheDocument();
+  expect(a.getByText(/^r =/).textContent).toBe(positionA);
+  expect(b.getByText(/^r =/).textContent).toBe(positionB);
+  expect(clock).toHaveValue("0");
+  dragVelocity("A",{x:0,y:0});
+  expect(a.getByRole("spinbutton",{name:"A speed"})).toHaveValue(0);
+  expect(screen.getByTestId("velocity-handle-A")).toBeInTheDocument();
+  dragVelocity("A",{x:-4,y:0});
+  expect(a.getByRole("spinbutton",{name:"A speed"})).toHaveValue(4);
+  expect(a.getByRole("spinbutton",{name:"A direction"})).toHaveValue(180);
+});
+it("edits B in A's frame without changing the reference velocity",()=>{
+  render(<RelativeMotionLab/>);
+  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
+  fireEvent.change(screen.getByRole("slider",{name:"Simulation time"}),{target:{value:"0.5"}});
+  expect(screen.queryByTestId("velocity-handle-A")).not.toBeInTheDocument();
+  dragVelocity("B",{x:2,y:0});
+  const b=within(screen.getByRole("group",{name:"Object B settings"}));
+  expect(b.getByText("v = (7.00, 0.00) m/s")).toBeInTheDocument();
+  expect(b.getByText("v/C = (2.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.getByText("v camera = (5.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.getByRole("button",{name:/^A$/})).toHaveAttribute("aria-pressed","true");
+});
