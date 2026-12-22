@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,DEFAULT_VIEWPORT,panViewport,zoomViewport,viewportCenter,cameraAt,switchCamera,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type MotionViewport,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
+import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,DEFAULT_VIEWPORT,panViewport,zoomViewport,viewportCenter,cameraAt,switchCamera,cameraTrail,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type MotionViewport,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
 import {SceneArtwork,ObjectArtwork,SCENES,OBJECT_ICONS} from "./RelativeMotionScene";
 
 const ids = ["A","B"] as const;
@@ -34,9 +34,10 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   const initial=getRelativePreset(initialPreset)??RELATIVE_PRESETS[0];
   const [presetId,setPresetId]=useState<string>(initial.id),[teaching,setTeaching]=useState(false);
   const [motion,setMotion]=useState<GroundMotion>(initial.motion);
-  const [scene,setScene]=useState<SceneKind>(initial.scene),[showGrid,setShowGrid]=useState(true),[flows,setFlows]=useState(()=>presetFlows(initial));
+  const [scene,setScene]=useState<SceneKind>(initial.scene),[showGrid,setShowGrid]=useState<boolean>(initial.scene!=="road"),[flows,setFlows]=useState(()=>presetFlows(initial));
   const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[rate,setRate]=useState(1),[view,setView]=useState<MotionViewport>(DEFAULT_VIEWPORT);
   const [maxTime,setMaxTime]=useState(30),[cameraOrigin,setCameraOrigin]=useState<CameraState>(GROUND_CAMERA),[transitions,setTransitions]=useState<CameraTransition[]>([]),[transitionDuration,setTransitionDuration]=useState(.5);
+  const [showGroundPath,setShowGroundPath]=useState(true),[showCameraPath,setShowCameraPath]=useState(true);
   const [vectorScale,setVectorScale]=useState(12),[visibleVectors,setVisibleVectors]=useState<Record<VectorId,boolean>>({A:true,B:true,ground:true,medium:true}),[components,setComponents]=useState(false);
   const [size,setSize]=useState({width:640,height:340});
   const svg=useRef<SVGSVGElement>(null),wrapper=useRef<HTMLDivElement>(null);
@@ -84,9 +85,9 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   function chooseFrame(frame:ReferenceFrame){const at=timeRef.current;setTransitions(previous=>switchCamera(cameraOrigin,previous,motion,at,transitionDuration,frame,"velocity",medium));setMaxTime(previous=>Math.max(previous,Math.ceil(at+transitionDuration+5)));setPlaying(true);}
   function loadPreset(id:string){
     const next=getRelativePreset(id);if(!next)return;
-    reset();setPresetId(next.id);setMotion(next.motion);setScene(next.scene);setFlows(presetFlows(next));setShowGrid(true);setView(DEFAULT_VIEWPORT);setVectorScale(12);setVisibleVectors({A:true,B:true,ground:true,medium:true});setComponents(false);setTransitionDuration(.5);setRate(1);
+    reset();setPresetId(next.id);setMotion(next.motion);setScene(next.scene);setFlows(presetFlows(next));setShowGrid(next.scene!=="road");setShowGroundPath(true);setShowCameraPath(true);setView(DEFAULT_VIEWPORT);setVectorScale(12);setVisibleVectors({A:true,B:true,ground:true,medium:true});setComponents(false);setTransitionDuration(.5);setRate(1);
   }
-  function chooseScene(next:SceneKind){reset();setScene(next);}
+  function chooseScene(next:SceneKind){reset();setScene(next);setShowGrid(next!=="road");}
   function editFlow(key:"speed"|"direction",value:number){if(scene!=="river"&&scene!=="sky")return;reset();setFlows(prev=>({...prev,[scene]:{...prev[scene],[key]:value}}));}
   function chooseIcon(id:ObjectId,icon:ObjectIcon){setMotion(prev=>({...prev,[id]:{...prev[id],icon}}));}
   function edit(id:ObjectId,change:Partial<MotionObject>){reset();setMotion(prev=>({...prev,[id]:{...prev[id],...change}}));}
@@ -145,6 +146,10 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   }
   const screen=(point:Vector2)=>({x:cx+(point.x-center.x)*scale,y:cy-(point.y-center.y)*scale});
   const cameraMarker=screen(camera.position);
+  const trails=showCameraPath?cameraTrail(motion,cameraOrigin,transitions,time,medium):null;
+  // Historical camera-space points use the current observer origin for display,
+  // so their latest point meets the icon. Display-only pan/zoom affects both paths.
+  const trailPoint=(p:Vector2)=>screen({x:p.x+camera.position.x,y:p.y+camera.position.y});
   const targetStep=22/scale,decade=10**Math.floor(Math.log10(targetStep));
   const step=([1,2,5,10].find(n=>n*decade>=targetStep)??10)*decade;
   const gridStartX=Math.ceil((center.x-cx/scale)/step),gridEndX=Math.floor((center.x+cx/scale)/step);
@@ -188,7 +193,8 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
         {gridY.map(y=>{const lineY=screen({x:0,y}).y;return <g key={`y${y}`}><line x1={0} x2={width} y1={lineY} y2={lineY} stroke={y===0?"#9aaebd":"#e3eaef"} strokeWidth={y===0?1.5:1}/>{y!==0&&Math.round(y/step)%2===0&&<text x={Math.max(4,Math.min(width-28,worldOrigin.x+4))} y={lineY-4} fontSize={10} fill="#708396">{Number(y.toFixed(4))}</text>}</g>;})}
         <text x={width-38} y={Math.max(14,Math.min(height-8,worldOrigin.y-8))} fill="#536b7c" fontSize={12}>xG (m)</text><text x={Math.max(5,Math.min(width-36,worldOrigin.x+8))} y={15} fill="#536b7c" fontSize={12}>yG (m)</text>{worldOrigin.x>=0&&worldOrigin.x<=width&&worldOrigin.y>=0&&worldOrigin.y<=height&&<text x={worldOrigin.x+5} y={worldOrigin.y+13} fill="#708396" fontSize={10}>O</text>}</g>}
         {camera.frame!=="ground"&&<g aria-label="Camera origin" opacity={.75} transform={`translate(${cameraMarker.x} ${cameraMarker.y})`} pointerEvents="none"><circle r={8} stroke="#8195a5" strokeDasharray="2 3" fill="none"/><path d="M -13 0 h5 M 8 0 h5 M 0 -13 v5 M 0 8 v5" stroke="#8195a5" strokeWidth={1.1}/></g>}
-        {ids.map(id=>{const start=screen(motion[id].initial),end=screen(positionAt(motion[id],time,medium));return <g key={id}><circle cx={start.x} cy={start.y} r={4} fill="none" stroke={colors[id]} strokeOpacity={.65}/><line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors[id]} strokeWidth={1.5} strokeOpacity={.65} strokeDasharray="4 5"/></g>;})}
+        {showGroundPath&&ids.map(id=>{const start=screen(motion[id].initial),end=screen(positionAt(motion[id],time,medium));return <g key={id} pointerEvents="none" data-testid={`ground-path-${id}`}><circle cx={start.x} cy={start.y} r={4} fill="none" stroke={colors[id]} strokeOpacity={.55}/><line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors[id]} strokeWidth={4} strokeOpacity={.42} strokeDasharray="6 5" strokeLinecap="round"/></g>;})}
+        {trails&&ids.map(id=>{const points=trails[id].map(trailPoint),start=points[0];return <g key={id} pointerEvents="none" data-testid={`camera-path-${id}`}><polyline points={points.map(p=>`${p.x},${p.y}`).join(" ")} stroke={colors[id]} strokeWidth={2} fill="none" strokeLinecap="round" strokeLinejoin="round"/><circle cx={start.x} cy={start.y} r={3} fill="white" stroke={colors[id]} strokeWidth={1.5}/></g>;})}
         {visibleVectors.ground&&<g pointerEvents="none"><circle cx={groundAnchor.x} cy={groundAnchor.y} r={3.5} fill={colors.ground}/><VelocityVector id="ground" origin={groundAnchor} velocity={velocities.ground} scale={vectorScale} components={components}/><text x={Math.max(8,Math.min(width-115,groundAnchor.x-12))} y={groundAnchor.y-13} fill={colors.ground} fontSize={12} fontWeight={500} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke">Ground · {format(speedOf("ground"))} m/s</text></g>}
         {activeFlow&&visibleVectors.medium&&<g pointerEvents="none"><circle cx={mediumAnchor.x} cy={mediumAnchor.y} r={3.5} fill={colors.medium}/><VelocityVector id="medium" origin={mediumAnchor} velocity={velocities.medium} scale={vectorScale} components={components}/><text x={Math.max(8,Math.min(width-115,mediumAnchor.x-12))} y={mediumAnchor.y-13} fill={colors.medium} fontSize={12} fontWeight={500} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke">{mediumLabel} · {format(speedOf("medium"))} m/s</text></g>}
         {ids.map(id=>{const object=motion[id],point=screen(positionAt(object,time,medium));return <g key={id} transform={`translate(${point.x} ${point.y})`} onPointerDown={event=>startDrag(id,event)} style={{cursor:"grab"}} aria-label={`Object ${id}`}><circle r={27} fill="transparent"/><ObjectArtwork icon={object.icon??"point"} color={colors[id]} direction={object.direction}/></g>;})}
@@ -205,6 +211,13 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
         <button type="button" onClick={()=>setView(DEFAULT_VIEWPORT)} aria-label="Reset view" className="rounded-md border bg-white px-2 py-1.5 shadow-sm">Reset view</button>
         <button type="button" onClick={fit} className="rounded-md border bg-white px-2 py-1.5 shadow-sm">Fit objects</button>
       </div>
+    </div>
+    <div className="mt-3 rounded-lg border border-[#dfe7eb] p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><strong>Paths</strong>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label="Show ground path" checked={showGroundPath} onChange={e=>setShowGroundPath(e.target.checked)}/><span className="w-6 border-t-2 border-dashed border-slate-500"/>Ground path</label>
+        <label className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label="Show camera path" checked={showCameraPath} onChange={e=>setShowCameraPath(e.target.checked)}/><span className="w-6 border-t-2 border-teal-700"/>Camera path</label>
+      </div>
+      <p className="mt-2 leading-5 text-slate-500">เส้นประ: เส้นทางเทียบพื้นโลก · เส้นทึบ: เส้นทางเทียบกล้อง ณ แต่ละขณะ รวมช่วงเปลี่ยนกรอบอ้างอิง</p>
     </div>
     {!teaching&&<div className="mt-3 rounded-lg border border-[#dfe7eb] p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>Velocity vectors</strong><div className="flex flex-wrap gap-x-3 gap-y-2">{availableVectors.map(id=><label key={id} className="inline-flex items-center gap-1" style={{color:colors[id]}}><input type="checkbox" aria-label={`Show ${frameLabel(id)} vector`} checked={visibleVectors[id]} onChange={e=>setVisibleVectors(prev=>({...prev,[id]:e.target.checked}))}/>{id==="medium"?mediumLabel:frameLabel(id)}</label>)}<label className="inline-flex items-center gap-1"><input type="checkbox" aria-label="Show vector components" checked={components} onChange={e=>setComponents(e.target.checked)}/>องค์ประกอบ x, y</label></div></div>
