@@ -1,4 +1,4 @@
-import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT} from "./relative-motion";
+import {panViewport,zoomViewport,viewportCenter,DEFAULT_VIEWPORT,cameraTrail} from "./relative-motion";
 import {describe,expect,it} from "vitest";
 import {DEFAULT_MOTION,GROUND_CAMERA,cameraAt,switchCamera,groundVelocity,positionAt,rebaseMotion,relativeVelocity,frameVelocities,velocityArrow} from "./relative-motion";
 
@@ -20,6 +20,29 @@ describe("ground motion",()=>{
   });
   it("supports a future frame using vector subtraction",()=>{
     expect(relativeVelocity({x:6,y:2},{x:10,y:0})).toEqual({x:-4,y:2});
+  });
+});
+
+describe("camera path history",()=>{
+  it("coincides with the ground path in a stationary ground frame",()=>{
+    const trace=cameraTrail(DEFAULT_MOTION,GROUND_CAMERA,[],4);
+    expect(trace.A).toEqual([DEFAULT_MOTION.A.initial,positionAt(DEFAULT_MOTION.A,4)]);
+    expect(trace.B).toEqual([DEFAULT_MOTION.B.initial,positionAt(DEFAULT_MOTION.B,4)]);
+  });
+  it("samples the real curved transition and keeps the final point in camera coordinates",()=>{
+    const history=switchCamera(GROUND_CAMERA,[],DEFAULT_MOTION,1,.5,"A","velocity");
+    const trace=cameraTrail(DEFAULT_MOTION,GROUND_CAMERA,history,3);
+    const mid=1.25;
+    const expected=relativeVelocity(positionAt(DEFAULT_MOTION.B,mid),cameraAt(GROUND_CAMERA,history,mid).position);
+    expect(trace.B.some(p=>Math.abs(p.x-expected.x)<1e-9&&Math.abs(p.y-expected.y)<1e-9)).toBe(true);
+    expect(trace.B[trace.B.length-1]).toEqual(relativeVelocity(positionAt(DEFAULT_MOTION.B,3),cameraAt(GROUND_CAMERA,history,3).position));
+    expect(trace.B.length).toBeGreaterThan(10);
+    const retro=trace.A[trace.A.length-2];
+    expect(trace.A[trace.A.length-1]).toEqual(retro);
+  });
+  it("does not include future transitions after scrubbing backward",()=>{
+    const history=switchCamera(GROUND_CAMERA,[],DEFAULT_MOTION,1,.5,"A","velocity");
+    expect(cameraTrail(DEFAULT_MOTION,GROUND_CAMERA,history,.5)).toEqual(cameraTrail(DEFAULT_MOTION,GROUND_CAMERA,[],.5));
   });
 });
 
