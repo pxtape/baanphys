@@ -27,6 +27,7 @@ for (const relative of [
   "src/components/classroom/ClassroomAdmin.tsx", "src/components/classroom/ClassroomContent.tsx",
   "src/lib/visual-lab.ts", "src/components/classroom/VisualLab.tsx", "src/app/visual-lab/page.tsx",
   "src/lib/relative-motion.ts", "src/components/classroom/RelativeMotionLab.tsx",
+  "src/components/classroom/RelativeMotionScene.tsx",
   "src/components/classroom/LiveClassroom.tsx", "src/components/classroom/LiveLogin.tsx",
   "src/lib/course-catalog.ts", "src/lib/classroom-browser.ts", "src/lib/classroom-public.ts",
   "src/lib/classroom-auth.ts", "src/lib/drive-link.ts", "src/app/preview/classroom/page.tsx",
