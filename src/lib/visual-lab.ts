@@ -1,6 +1,6 @@
 export const VISUAL_LAB = [
   { id: "spinning-top", title: "Spinning Top", subtitle: "ข่างควง · การส่ายของแกน", chapter: "Rotational Mechanics" },
-  { id: "relative-motion", title: "Relative Motion", subtitle: "การเคลื่อนที่สัมพัทธ์ · Milestone 3", chapter: "Kinematics" },
+  { id: "relative-motion", title: "Relative Motion", subtitle: "การเคลื่อนที่สัมพัทธ์ · Milestone 4", chapter: "Kinematics" },
 ] as const;
 
 export type VisualId = (typeof VISUAL_LAB)[number]["id"];
