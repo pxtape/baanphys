@@ -1,6 +1,7 @@
 import {fireEvent,render,screen,within,cleanup} from "@testing-library/react";
 import {afterEach,expect,it} from "vitest";
 import {RelativeMotionLab} from "./RelativeMotionLab";
+import {sceneryOffset} from "./RelativeMotionScene";
 
 afterEach(cleanup);
 it("updates coordinates from the time slider and resets to the edited initial state",()=>{
@@ -52,4 +53,30 @@ it("renders frame-relative arrows, removes a zero arrow, and toggles each vector
   fireEvent.click(screen.getByRole("checkbox",{name:"Show B vector"}));
   expect(screen.queryByTestId("velocity-vector-B")).not.toBeInTheDocument();
   expect(screen.getByTestId("velocity-vector-ground")).toBeInTheDocument();
+});
+
+it("selects scenes, icons and a fluid-referenced velocity independently",()=>{
+  render(<RelativeMotionLab/>);
+  const a=within(screen.getByRole("group",{name:"Object A settings"}));
+  fireEvent.change(screen.getByRole("combobox",{name:"Scene"}),{target:{value:"river"}});
+  expect(screen.getByTestId("velocity-vector-medium")).toBeInTheDocument();
+  fireEvent.change(a.getByRole("combobox",{name:"A velocity basis"}),{target:{value:"medium"}});
+  expect(a.getByText("v = (7.00, 0.00) m/s")).toBeInTheDocument();
+  const flow=screen.getByRole("spinbutton",{name:"Flow direction"});
+  fireEvent.change(flow,{target:{value:"90"}});fireEvent.blur(flow);
+  expect(a.getByText("v = (5.00, 2.00) m/s")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider",{name:"Simulation time"}),{target:{value:"2"}});
+  expect(a.getByText("r = (-6.00, 9.00) m")).toBeInTheDocument();
+  fireEvent.change(a.getByRole("combobox",{name:"A icon"}),{target:{value:"boat"}});
+  expect(screen.getByTestId("object-icon-boat")).toBeInTheDocument();
+  expect(a.getByText("r = (-6.00, 9.00) m")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Scene"}),{target:{value:"sky"}});
+  expect(a.getByText("v = (8.00, 0.00) m/s")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Scene"}),{target:{value:"concrete"}});
+  expect(a.getByText("v = (5.00, 0.00) m/s")).toBeInTheDocument();
+  expect(screen.queryByTestId("velocity-vector-medium")).not.toBeInTheDocument();
+});
+it("translates scenery by camera displacement and advects the fluid texture",()=>{
+  expect(sceneryOffset({x:3,y:4},{x:0,y:0},2,10,200,100)).toEqual({x:70,y:90});
+  expect(sceneryOffset({x:3,y:4},{x:2,y:1},2,10,200,100)).toEqual({x:110,y:70});
 });
