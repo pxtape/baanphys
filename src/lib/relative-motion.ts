@@ -17,7 +17,6 @@ export const RELATIVE_PRESETS=[
   {id:"relative-motion-opposite",title:"Relative Motion · รถสวนทาง",subtitle:"ความเร็วสัมพัทธ์เมื่อสวนกัน",prompt:"รถ A และ B สวนทางกันด้วยอัตราเร็ว 5 และ 4 m/s ในกรอบ A รถ B จะมีอัตราเร็วเท่าใด?",scene:"road",motion:{A:{initial:{x:-18,y:4},speed:5,direction:0,icon:"car"},B:{initial:{x:18,y:-4},speed:4,direction:180,icon:"car"}},flow:{speed:0,direction:0}},
   {id:"relative-motion-river",title:"Relative Motion · เรือข้ามน้ำ",subtitle:"การบวกเวกเตอร์กระแสน้ำ",prompt:"เรือ A มุ่งขึ้นเหนือ 4 m/s เทียบกับน้ำ น้ำไหลไปทางขวา 3 m/s จงทำนายความเร็วเทียบพื้นโลกและเทียบเรือที่ลอยตามน้ำ B",scene:"river",motion:{A:{initial:{x:-8,y:-12},speed:4,direction:90,icon:"boat",speedBasis:"medium"},B:{initial:{x:8,y:5},speed:0,direction:0,icon:"boat",speedBasis:"medium"}},flow:{speed:3,direction:0}},
   {id:"relative-motion-wind",title:"Relative Motion · เครื่องบินเจอลมขวาง",subtitle:"ความเร็วเทียบอากาศและพื้นโลก",prompt:"เครื่องบิน A บินไปทางขวา 8 m/s เทียบอากาศ ลมพัดขึ้น 3 m/s เทียบพื้นโลก เส้นทางและเวกเตอร์ในกรอบ A จะเป็นอย่างไร?",scene:"sky",motion:{A:{initial:{x:-15,y:-8},speed:8,direction:0,icon:"plane",speedBasis:"medium"},B:{initial:{x:8,y:8},speed:5,direction:180,icon:"plane",speedBasis:"medium"}},flow:{speed:3,direction:90}},
-  {id:"relative-motion-train",title:"Relative Motion · ผู้โดยสารบนรถไฟ",subtitle:"ความเร็วผู้โดยสารเทียบรถไฟ",prompt:"รถไฟ A วิ่ง 5 m/s ผู้โดยสาร B เคลื่อนที่ไปข้างหน้าด้วย 7 m/s เทียบพื้นโลก ผู้โดยสารเดินเร็วเท่าใดเทียบรถไฟ?",scene:"road",motion:{A:{initial:{x:-8,y:0},speed:5,direction:0,icon:"train"},B:{initial:{x:-6,y:3},speed:7,direction:0,icon:"person"}},flow:{speed:0,direction:0}},
 ] as const satisfies readonly {id:string;title:string;subtitle:string;prompt:string;scene:SceneKind;motion:GroundMotion;flow:{speed:number;direction:number}}[];
 export type RelativePresetId=(typeof RELATIVE_PRESETS)[number]["id"];
 export function getRelativePreset(id:string|undefined){return RELATIVE_PRESETS.find(p=>p.id===id);}
@@ -101,6 +100,26 @@ export function zoomViewport(view:MotionViewport,factor:number,anchor:Vector2,ba
 }
 export function viewportCenter(camera:Vector2,view:MotionViewport):Vector2{
   return add(camera,view.offset);
+}
+
+// Sample the observer's actual time history, not the final velocity retroactively.
+// Constant-velocity portions are straight; resolve each (possibly interrupted)
+// transition separately so short ramps remain visible even on long timelines.
+export function cameraTrail(motion:GroundMotion,origin:CameraState,transitions:CameraTransition[],time:number,medium:Vector2=ZERO_VELOCITY):Record<ObjectId,Vector2[]>{
+  const end=Math.max(0,time),times=new Set<number>([0,end]);
+  transitions.forEach((transition,index)=>{
+    const start=transition.start;
+    if(start>=end)return;
+    const finish=Math.min(end,start+transition.duration,transitions[index+1]?.start??end);
+    if(start>=0)times.add(start);
+    if(finish>start)for(let i=1;i<=16;i++)times.add(start+(finish-start)*i/16);
+  });
+  const result:Record<ObjectId,Vector2[]>={A:[],B:[]};
+  for(const t of [...times].sort((a,b)=>a-b)){
+    const camera=cameraAt(origin,transitions,t);
+    for(const id of ["A","B"] as const)result[id].push(relativeVelocity(positionAt(motion[id],t,medium),camera.position));
+  }
+  return result;
 }
 
 export type VectorId=ObjectId|"ground"|"medium";
