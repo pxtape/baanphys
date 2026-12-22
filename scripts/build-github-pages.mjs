@@ -36,7 +36,14 @@ for (const relative of [
 await copy("src/components/classroom/StudentClassroom.tsx", (source) => source
   .replace('window.location.assign("/login")', `window.location.assign(${JSON.stringify(basePath + "/login/")})`)
   .replace('href="/dashboard"', 'href="/courses"').replace(">แดชบอร์ด<", ">คอร์สของฉัน<"));
-await copy("src/app/page.tsx", (source) => source.replace('href="/academy"', 'href="/courses"').replace("พื้นที่เรียนรู้เดิม", "เข้าห้องเรียน"));
+await copy("src/app/page.tsx");
+await copy("src/app/learn/page.tsx", (source) => source.replace('href="/academy"', 'href="/courses"').replace("พื้นที่เรียนรู้เดิม", "เข้าห้องเรียน"));
+await copy("src/components/classroom/PublicFeed.tsx");
+await copy("src/components/classroom/FeedAdmin.tsx");
+await copy("src/components/classroom/FeedActions.tsx");
+await copy("src/components/classroom/FeedComments.tsx");
+await copy("src/lib/baanphys-feed.ts");
+await copy("src/app/admin/feed/page.tsx");
 await copy("src/app/globals.css", (source) => source.replace('@import "@xyflow/react/dist/style.css";', "").replace('@import "katex/dist/katex.min.css";', "").replace('@import "tailwindcss";', '@import "tailwindcss";\n@source "../components";'));
 
 const originalPackage = JSON.parse(await fs.readFile(path.join(root, "package.json"), "utf8"));
