@@ -36,3 +36,20 @@ it("switches into A smoothly and centers the selected object in center mode",()=
   expect(a.getByText("r/C = (0.00, 0.00) m")).toBeInTheDocument();
   expect(a.getByText("v/C = (0.00, 0.00) m/s")).toBeInTheDocument();
 });
+
+it("renders frame-relative arrows, removes a zero arrow, and toggles each vector independently",()=>{
+  render(<RelativeMotionLab/>);
+  expect(screen.getByTestId("velocity-vector-A")).toBeInTheDocument();
+  expect(screen.queryByTestId("velocity-vector-ground")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByRole("combobox",{name:"Transition duration"}),{target:{value:"4"}});
+  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
+  fireEvent.change(screen.getByRole("slider",{name:"Simulation time"}),{target:{value:"2"}});
+  expect(screen.getByTestId("velocity-vector-A")).toBeInTheDocument();
+  expect(screen.getByTestId("velocity-vector-ground")).toBeInTheDocument();
+  fireEvent.change(screen.getByRole("slider",{name:"Simulation time"}),{target:{value:"4"}});
+  expect(screen.queryByTestId("velocity-vector-A")).not.toBeInTheDocument();
+  expect(screen.getByTestId("velocity-vector-B")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show B vector"}));
+  expect(screen.queryByTestId("velocity-vector-B")).not.toBeInTheDocument();
+  expect(screen.getByTestId("velocity-vector-ground")).toBeInTheDocument();
+});
