@@ -1,6 +1,8 @@
+import {RELATIVE_PRESETS} from "./relative-motion";
+
 export const VISUAL_LAB = [
   { id: "spinning-top", title: "Spinning Top", subtitle: "ข่างควง · การส่ายของแกน", chapter: "Rotational Mechanics" },
-  { id: "relative-motion", title: "Relative Motion", subtitle: "การเคลื่อนที่สัมพัทธ์ · Milestone 4", chapter: "Kinematics" },
+  ...RELATIVE_PRESETS.map(p=>({id:p.id,title:p.title,subtitle:p.subtitle,chapter:"Kinematics" as const})),
 ] as const;
 
 export type VisualId = (typeof VISUAL_LAB)[number]["id"];
