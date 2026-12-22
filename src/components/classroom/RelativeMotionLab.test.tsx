@@ -196,3 +196,53 @@ it("renders both trails through a frame transition and allows independent toggle
   fireEvent.click(screen.getByRole("checkbox",{name:"Show ground path"}));
   expect(screen.getByTestId("ground-path-A")).toBeInTheDocument();
 });
+
+it("pins a destination to ground coordinates and updates distance independently of the moving camera",()=>{
+  render(<RelativeMotionLab/>);
+  const checkbox=screen.getByRole("checkbox",{name:"Show destination"});
+  expect(screen.queryByTestId("destination-flag")).not.toBeInTheDocument();
+  fireEvent.click(checkbox);
+  const x=screen.getByRole("spinbutton",{name:"Destination x"}),y=screen.getByRole("spinbutton",{name:"Destination y"});
+  fireEvent.change(x,{target:{value:"10"}});fireEvent.blur(x);
+  fireEvent.change(y,{target:{value:"5"}});fireEvent.blur(y);
+  const readout=within(screen.getByLabelText("Destination from A"));
+  expect(readout.getByText("26.00 m")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show destination displacement"}));
+  expect(screen.getByTestId("destination-guide-A")).toBeInTheDocument();
+  const clock=screen.getByRole("slider",{name:"Simulation time"});
+  fireEvent.change(clock,{target:{value:"2"}});
+  expect(readout.getByText("16.00 m")).toBeInTheDocument();
+  const flag=screen.getByTestId("destination-flag"),before=flag.getAttribute("transform");
+  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
+  fireEvent.change(clock,{target:{value:"2.5"}});
+  expect(flag.getAttribute("transform")).not.toBe(before);
+  expect(readout.getByText("13.50 m")).toBeInTheDocument();
+  expect(x).toHaveValue(10);expect(y).toHaveValue(5);
+  fireEvent.click(screen.getByRole("button",{name:"Fit objects"}));
+  expect(x).toHaveValue(10);expect(y).toHaveValue(5);
+  expect(clock).toHaveValue("2.5");
+  fireEvent.click(screen.getByRole("button",{name:"Teaching view"}));
+  expect(flag).toBeInTheDocument();
+  expect(screen.getByLabelText("Destination from A")).toBeInTheDocument();
+  fireEvent.click(checkbox);
+  expect(screen.queryByTestId("destination-flag")).not.toBeInTheDocument();
+});
+
+it("places and drags a flag without resetting the simulation",()=>{
+  render(<RelativeMotionLab/>);
+  const clock=screen.getByRole("slider",{name:"Simulation time"});
+  fireEvent.change(clock,{target:{value:"2"}});
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show destination"}));
+  fireEvent.click(screen.getByRole("button",{name:"Place on scene"}));
+  const diagram=screen.getByRole("img");
+  fireEvent(diagram,new MouseEvent("pointerdown",{bubbles:true,clientX:320,clientY:170,button:0}));
+  const x=screen.getByRole("spinbutton",{name:"Destination x"}),y=screen.getByRole("spinbutton",{name:"Destination y"});
+  expect(x).toHaveValue(0);expect(y).toHaveValue(0);
+  const flag=screen.getByTestId("destination-flag");
+  fireEvent(flag,new MouseEvent("pointerdown",{bubbles:true,clientX:320,clientY:170,button:0}));
+  fireEvent(diagram,new MouseEvent("pointermove",{bubbles:true,clientX:371,clientY:170,button:0}));
+  fireEvent(diagram,new MouseEvent("pointerup",{bubbles:true,clientX:371,clientY:170,button:0}));
+  expect(x).toHaveValue(10.1);
+  expect(clock).toHaveValue("2");
+  expect(screen.getByText("v camera = (0.00, 0.00) m/s")).toBeInTheDocument();
+});
