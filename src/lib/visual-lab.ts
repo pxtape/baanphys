@@ -6,8 +6,10 @@ export const VISUAL_LAB = [
 ] as const;
 
 export type VisualId = (typeof VISUAL_LAB)[number]["id"];
+// Keep existing lesson attachments usable after retiring the train exercise.
+const currentVisualId=(id:string|null|undefined)=>id==="relative-motion-train"?"relative-motion":id;
 export function getVisual(id: string | null | undefined) {
-  return VISUAL_LAB.find(visual => visual.id === id);
+  return VISUAL_LAB.find(visual => visual.id === currentVisualId(id));
 }
 
 // Store optional visual metadata in the existing lesson instructions field so
@@ -15,9 +17,9 @@ export function getVisual(id: string | null | undefined) {
 const marker = /(?:\r?\n)?\[baanphys-visual:([a-z0-9-]+)\]$/;
 export function parseVisualInstructions(value: string) {
   const match = value.match(marker);
-  return { instructions: match ? value.slice(0, match.index).trimEnd() : value, visualId: match?.[1] ?? "" };
+  return { instructions: match ? value.slice(0, match.index).trimEnd() : value, visualId: currentVisualId(match?.[1]) ?? "" };
 }
 export function formatVisualInstructions(instructions: string, visualId: string) {
   const clean = parseVisualInstructions(instructions.trim()).instructions;
-  return visualId ? `${clean}${clean ? "\n" : ""}[baanphys-visual:${visualId}]` : clean;
+  return visualId ? `${clean}${clean ? "\n" : ""}[baanphys-visual:${currentVisualId(visualId)}]` : clean;
 }
