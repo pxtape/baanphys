@@ -1,14 +1,14 @@
 "use client";
 
 import {useEffect,useRef,useState} from "react";
-import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,cameraAt,switchCamera,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type CameraMode,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
+import {RELATIVE_PRESETS,getRelativePreset,presetFlows,GROUND_CAMERA,ZERO_VELOCITY,DEFAULT_VIEWPORT,panViewport,zoomViewport,viewportCenter,cameraAt,switchCamera,relativeVelocity,groundVelocity,positionAt,rebaseMotion,roundPosition,frameVelocities,velocityArrow,polarVelocity,type GroundMotion,type MotionObject,type ObjectId,type Vector2,type ReferenceFrame,type MotionViewport,type CameraState,type CameraTransition,type VectorId,type ObjectIcon,type SceneKind,type VelocityBasis} from "@/lib/relative-motion";
 import {SceneArtwork,ObjectArtwork,SCENES,OBJECT_ICONS} from "./RelativeMotionScene";
 
 const ids = ["A","B"] as const;
 const colors = {A:"#2778b7",B:"#b86c2b",ground:"#64748b",medium:"#16877e"};
 const vectorIds=["A","B","ground","medium"] as const;
 const rates=[.25,.5,1,2,4];
-const frames=["ground","A","B"] as const;
+const baseFrames=["ground","A","B"] as const;
 const frameLabel=(frame:VectorId)=>frame==="ground"?"Ground":frame==="medium"?"Medium":frame;
 const format=(n:number)=>Math.abs(n)<.005?"0.00":n.toFixed(2);
 const numberClass="min-w-0 w-full rounded-md border border-[#dbe3e9] bg-white px-2 py-2 text-sm tabular-nums";
@@ -35,18 +35,21 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
   const [presetId,setPresetId]=useState<string>(initial.id),[teaching,setTeaching]=useState(false);
   const [motion,setMotion]=useState<GroundMotion>(initial.motion);
   const [scene,setScene]=useState<SceneKind>(initial.scene),[showGrid,setShowGrid]=useState(true),[flows,setFlows]=useState(()=>presetFlows(initial));
-  const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[rate,setRate]=useState(1),[radius,setRadius]=useState(30);
-  const [maxTime,setMaxTime]=useState(30),[cameraOrigin,setCameraOrigin]=useState<CameraState>(GROUND_CAMERA),[transitions,setTransitions]=useState<CameraTransition[]>([]),[mode,setMode]=useState<CameraMode>("velocity"),[transitionDuration,setTransitionDuration]=useState(3);
+  const [time,setTime]=useState(0),[playing,setPlaying]=useState(false),[rate,setRate]=useState(1),[view,setView]=useState<MotionViewport>(DEFAULT_VIEWPORT);
+  const [maxTime,setMaxTime]=useState(30),[cameraOrigin,setCameraOrigin]=useState<CameraState>(GROUND_CAMERA),[transitions,setTransitions]=useState<CameraTransition[]>([]),[transitionDuration,setTransitionDuration]=useState(.5);
   const [vectorScale,setVectorScale]=useState(12),[visibleVectors,setVisibleVectors]=useState<Record<VectorId,boolean>>({A:true,B:true,ground:true,medium:true}),[components,setComponents]=useState(false);
   const [size,setSize]=useState({width:640,height:340});
   const svg=useRef<SVGSVGElement>(null),wrapper=useRef<HTMLDivElement>(null);
-  const timeRef=useRef(0),drag=useRef<{id:ObjectId;offset:Vector2}|null>(null);
-  const {width,height}=size,scale=Math.max(.001,(Math.min(width,height)/2-18)/radius),cx=width/2,cy=height/2;
-  const camera=cameraAt(cameraOrigin,transitions,time);
+  const timeRef=useRef(0),drag=useRef<{id:ObjectId;pointerId:number;offset:Vector2}|null>(null);
+  const pointers=useRef(new Map<number,Vector2>());
+  const {width,height}=size,baseScale=Math.min(width,height)/2-18,scale=baseScale/view.radius,cx=width/2,cy=height/2;
+  const camera=cameraAt(cameraOrigin,transitions,time),center=viewportCenter(camera.position,view);
   const preset=getRelativePreset(presetId)??RELATIVE_PRESETS[0];
   const activeFlow=scene==="river"||scene==="sky"?flows[scene]:null;
   const medium=activeFlow?polarVelocity(activeFlow.speed,activeFlow.direction):ZERO_VELOCITY;
   const mediumLabel=scene==="river"?"Water":"Wind";
+  const frames:readonly ReferenceFrame[]=activeFlow?[...baseFrames,"medium"]:baseFrames;
+  const referenceLabel=(frame:ReferenceFrame)=>frame==="medium"?mediumLabel:frameLabel(frame);
   const velocities=frameVelocities(motion,camera.velocity,medium);
   const availableVectors=vectorIds.filter(id=>id!=="medium"||activeFlow!==null);
   const speedOf=(id:VectorId)=>Math.hypot(velocities[id].x,velocities[id].y);
@@ -62,31 +65,90 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
     req=requestAnimationFrame(tick);return()=>cancelAnimationFrame(req);
   },[playing,rate,maxTime]);
 
+  // Wheel zoom is local to the diagram; the page remains scrollable elsewhere.
+  useEffect(()=>{
+    const element=svg.current;if(!element)return;
+    const wheel=(event:WheelEvent)=>{
+      event.preventDefault();
+      const rect=element.getBoundingClientRect();
+      const anchor={x:rect.width?(event.clientX-rect.left)*width/rect.width-cx:0,y:rect.height?(event.clientY-rect.top)*height/rect.height-cy:0};
+      const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?height:1);
+      setView(v=>zoomViewport(v,Math.exp(Math.max(-.5,Math.min(.5,delta*.002))),anchor,baseScale));
+    };
+    element.addEventListener("wheel",wheel,{passive:false});
+    return()=>element.removeEventListener("wheel",wheel);
+  },[width,height,cx,cy,baseScale]);
+
   function seek(value:number){timeRef.current=Math.max(0,Math.min(maxTime,value));setTime(timeRef.current);}
   function reset(){setPlaying(false);seek(0);setCameraOrigin(GROUND_CAMERA);setTransitions([]);setMaxTime(30);}
-  function chooseFrame(frame:ReferenceFrame){const at=timeRef.current;setTransitions(previous=>switchCamera(cameraOrigin,previous,motion,at,transitionDuration,frame,mode,medium));setMaxTime(previous=>Math.max(previous,Math.ceil(at+transitionDuration+5)));setPlaying(true);}
+  function chooseFrame(frame:ReferenceFrame){const at=timeRef.current;setTransitions(previous=>switchCamera(cameraOrigin,previous,motion,at,transitionDuration,frame,"velocity",medium));setMaxTime(previous=>Math.max(previous,Math.ceil(at+transitionDuration+5)));setPlaying(true);}
   function loadPreset(id:string){
     const next=getRelativePreset(id);if(!next)return;
-    reset();setPresetId(next.id);setMotion(next.motion);setScene(next.scene);setFlows(presetFlows(next));setShowGrid(true);setRadius(30);setVectorScale(12);setVisibleVectors({A:true,B:true,ground:true,medium:true});setComponents(false);setMode("velocity");setTransitionDuration(3);setRate(1);
+    reset();setPresetId(next.id);setMotion(next.motion);setScene(next.scene);setFlows(presetFlows(next));setShowGrid(true);setView(DEFAULT_VIEWPORT);setVectorScale(12);setVisibleVectors({A:true,B:true,ground:true,medium:true});setComponents(false);setTransitionDuration(.5);setRate(1);
   }
   function chooseScene(next:SceneKind){reset();setScene(next);}
   function editFlow(key:"speed"|"direction",value:number){if(scene!=="river"&&scene!=="sky")return;reset();setFlows(prev=>({...prev,[scene]:{...prev[scene],[key]:value}}));}
   function chooseIcon(id:ObjectId,icon:ObjectIcon){setMotion(prev=>({...prev,[id]:{...prev[id],icon}}));}
   function edit(id:ObjectId,change:Partial<MotionObject>){reset();setMotion(prev=>({...prev,[id]:{...prev[id],...change}}));}
   function editCoordinate(id:ObjectId,key:keyof Vector2,value:number){reset();setMotion(prev=>({...prev,[id]:{...prev[id],initial:{...prev[id].initial,[key]:value}}}));}
-  function fit(){const points=ids.map(id=>positionAt(motion[id],time,medium));const radius=Math.max(12,...points.flatMap(p=>[Math.abs(p.x-camera.position.x)+7,Math.abs(p.y-camera.position.y)+7]));setRadius(radius);}
-  function toWorld(clientX:number,clientY:number){const element=svg.current;if(!element)return{x:0,y:0};const rect=element.getBoundingClientRect();return{x:(clientX-rect.left-cx)/scale+camera.position.x,y:(cy-(clientY-rect.top))/scale+camera.position.y};}
+  function fit(){
+    const points=ids.map(id=>positionAt(motion[id],time,medium));
+    const target={x:(points[0].x+points[1].x)/2,y:(points[0].y+points[1].y)/2};
+    const radius=Math.max(12,...points.flatMap(p=>[Math.abs(p.x-target.x)+7,Math.abs(p.y-target.y)+7]));
+    setView({offset:relativeVelocity(target,camera.position),radius});
+  }
+  function localPoint(clientX:number,clientY:number){
+    const rect=svg.current?.getBoundingClientRect();
+    return {x:rect?.width?(clientX-rect.left)*width/rect.width:clientX,y:rect?.height?(clientY-rect.top)*height/rect.height:clientY};
+  }
+  function toWorld(clientX:number,clientY:number){
+    const point=localPoint(clientX,clientY);
+    return {x:(point.x-cx)/scale+center.x,y:(cy-point.y)/scale+center.y};
+  }
+  function startPan(event:React.PointerEvent<SVGSVGElement>){
+    if(event.button!==0||drag.current)return;
+    pointers.current.set(event.pointerId,localPoint(event.clientX,event.clientY));
+    svg.current?.setPointerCapture?.(event.pointerId);
+  }
   function startDrag(id:ObjectId,event:React.PointerEvent<SVGGElement>){
+    if(event.button!==0||drag.current||pointers.current.size)return;
+    event.stopPropagation();
     const point=positionAt(motion[id],time,medium),cursor=toWorld(event.clientX,event.clientY);
     const next=rebaseMotion(motion,time,medium);setPlaying(false);seek(0);setMotion(next);setCameraOrigin({...GROUND_CAMERA,position:camera.position});setTransitions([]);setMaxTime(30);
-    drag.current={id,offset:{x:point.x-cursor.x,y:point.y-cursor.y}};svg.current?.setPointerCapture(event.pointerId);
+    drag.current={id,pointerId:event.pointerId,offset:{x:point.x-cursor.x,y:point.y-cursor.y}};
+    svg.current?.setPointerCapture?.(event.pointerId);
   }
-  function moveDrag(event:React.PointerEvent<SVGSVGElement>){if(!drag.current)return;const {id,offset}=drag.current,pos=toWorld(event.clientX,event.clientY);setMotion(prev=>({...prev,[id]:{...prev[id],initial:{x:roundPosition(pos.x+offset.x),y:roundPosition(pos.y+offset.y)}}}));}
-  const screen=(point:Vector2)=>({x:cx+(point.x-camera.position.x)*scale,y:cy-(point.y-camera.position.y)*scale});
+  function movePointer(event:React.PointerEvent<SVGSVGElement>){
+    const objectDrag=drag.current;
+    if(objectDrag){
+      if(event.pointerId!==objectDrag.pointerId)return;
+      const {id,offset}=objectDrag,pos=toWorld(event.clientX,event.clientY);
+      setMotion(prev=>({...prev,[id]:{...prev[id],initial:{x:roundPosition(pos.x+offset.x),y:roundPosition(pos.y+offset.y)}}}));
+      return;
+    }
+    const old=pointers.current.get(event.pointerId);if(!old)return;
+    const before=[...pointers.current.values()],point=localPoint(event.clientX,event.clientY);
+    pointers.current.set(event.pointerId,point);
+    const after=[...pointers.current.values()];
+    if(before.length===1){
+      setView(v=>panViewport(v,{x:point.x-old.x,y:point.y-old.y},baseScale));
+    }else{
+      const middle=(p:Vector2[])=>({x:(p[0].x+p[1].x)/2,y:(p[0].y+p[1].y)/2});
+      const distance=(p:Vector2[])=>Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+      const from=middle(before),to=middle(after),previousDistance=distance(before),nextDistance=distance(after);
+      if(previousDistance>2&&nextDistance>2)setView(v=>panViewport(zoomViewport(v,previousDistance/nextDistance,{x:from.x-cx,y:from.y-cy},baseScale),{x:to.x-from.x,y:to.y-from.y},baseScale));
+    }
+  }
+  function endPointer(event:React.PointerEvent<SVGSVGElement>){
+    if(drag.current?.pointerId===event.pointerId)drag.current=null;
+    pointers.current.delete(event.pointerId);
+  }
+  const screen=(point:Vector2)=>({x:cx+(point.x-center.x)*scale,y:cy-(point.y-center.y)*scale});
+  const cameraMarker=screen(camera.position);
   const targetStep=22/scale,decade=10**Math.floor(Math.log10(targetStep));
   const step=([1,2,5,10].find(n=>n*decade>=targetStep)??10)*decade;
-  const gridStartX=Math.ceil((camera.position.x-cx/scale)/step),gridEndX=Math.floor((camera.position.x+cx/scale)/step);
-  const gridStartY=Math.ceil((camera.position.y-cy/scale)/step),gridEndY=Math.floor((camera.position.y+cy/scale)/step);
+  const gridStartX=Math.ceil((center.x-cx/scale)/step),gridEndX=Math.floor((center.x+cx/scale)/step);
+  const gridStartY=Math.ceil((center.y-cy/scale)/step),gridEndY=Math.floor((center.y+cy/scale)/step);
   const gridX=Array.from({length:Math.max(0,gridEndX-gridStartX+1)},(_,i)=>(gridStartX+i)*step);
   const gridY=Array.from({length:Math.max(0,gridEndY-gridStartY+1)},(_,i)=>(gridStartY+i)*step);
   const worldOrigin=screen({x:0,y:0});
@@ -113,20 +175,19 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
       {activeFlow&&<div className="mt-3 border-t pt-3"><p className="font-semibold text-teal-800">{scene==="river"?"กระแสน้ำ":"ลม"} เทียบพื้นโลก</p><div className="mt-2 grid grid-cols-2 gap-2"><label>ความเร็ว (m/s)<NumberField label="Flow speed" min={0} max={100} step={.5} value={activeFlow.speed} onCommit={n=>editFlow("speed",n)}/></label><label>ทิศทาง (°)<NumberField label="Flow direction" min={0} max={360} step={1} value={activeFlow.direction} onCommit={n=>editFlow("direction",n)}/></label></div><p className="mt-2 font-mono text-[11px] text-teal-800">v {mediumLabel}/G = ({format(medium.x)}, {format(medium.y)}) m/s</p><p className="mt-1 text-[11px] text-slate-500">เลือกความเร็วของวัตถุเทียบตัวกลางเพื่อให้กระแสน้ำหรือลมมีผลต่อการเคลื่อนที่</p></div>}
     </div>}
     <div className="mt-4 space-y-3 rounded-xl border border-[#dfe7eb] bg-[#f7faf9] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold">กรอบอ้างอิง</span><div role="group" aria-label="Reference frame" className="grid grid-cols-3 gap-1 rounded-lg bg-[#e8eeec] p-1">{frames.map(frame=><button key={frame} type="button" aria-pressed={camera.frame===frame} onClick={()=>chooseFrame(frame)} className={`min-w-14 rounded-md px-3 py-2 text-xs font-semibold ${camera.frame===frame?"bg-[#26394f] text-white":"text-slate-600 hover:bg-white"}`}>{frameLabel(frame)}</button>)}</div></div>
-      {!teaching&&<div className="grid gap-2 text-xs sm:grid-cols-[1fr_150px]"><label>โหมดกล้อง<select aria-label="Camera mode" className={numberClass} value={mode} onChange={e=>setMode(e.target.value as CameraMode)}><option value="velocity">เปลี่ยนเฉพาะความเร็ว</option><option value="center">เปลี่ยนความเร็วและจัดให้อยู่กลางจอ</option></select></label><label>เวลาเปลี่ยนกรอบ (s)<select aria-label="Transition duration" className={numberClass} value={transitionDuration} onChange={e=>setTransitionDuration(Number(e.target.value))}>{[1,2,3,4,5,8].map(n=><option key={n} value={n}>{n} s</option>)}</select></label></div>}
-      <div className="flex flex-wrap justify-between gap-2 text-xs" aria-live="off"><span className="font-semibold text-teal-800">{transitioning?`กำลังเปลี่ยนไปยัง ${frameLabel(camera.frame)} · ${Math.round(camera.progress*100)}%`:`กรอบ ${frameLabel(camera.frame)}`}</span><span className="font-mono tabular-nums text-slate-600">v camera = ({format(camera.velocity.x)}, {format(camera.velocity.y)}) m/s</span></div>
-      {mode==="center"&&<p className="text-[11px] leading-5 text-slate-500">กล้องอาจเร่งหรือเคลื่อนย้อนชั่วคราวเพื่อจัดตำแหน่ง ก่อนเข้าสู่ความเร็วของกรอบที่เลือก</p>}
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-semibold">กรอบอ้างอิง</span><div role="group" aria-label="Reference frame" className="flex flex-wrap gap-1 rounded-lg bg-[#e8eeec] p-1">{frames.map(frame=><button key={frame} type="button" aria-pressed={camera.frame===frame} onClick={()=>chooseFrame(frame)} className={`min-w-14 rounded-md px-3 py-2 text-xs font-semibold ${camera.frame===frame?"bg-[#26394f] text-white":"text-slate-600 hover:bg-white"}`}>{referenceLabel(frame)}</button>)}</div></div>
+      {!teaching&&<label className="block max-w-44 text-xs">Transition duration (s)<select aria-label="Transition duration" className={numberClass} value={transitionDuration} onChange={e=>setTransitionDuration(Number(e.target.value))}>{[.5,1,2,3,4,5,8].map(n=><option key={n} value={n}>{n} s</option>)}</select></label>}
+      <div className="flex flex-wrap justify-between gap-2 text-xs" aria-live="off"><span className="font-semibold text-teal-800">{transitioning?`กำลังเปลี่ยนไปยัง ${referenceLabel(camera.frame)} · ${Math.round(camera.progress*100)}%`:`กรอบ ${referenceLabel(camera.frame)}`}</span><span className="font-mono tabular-nums text-slate-600">v camera = ({format(camera.velocity.x)}, {format(camera.velocity.y)}) m/s</span></div>
       {transitioning&&<div role="progressbar" aria-label="Camera transition" aria-valuenow={Math.round(camera.progress*100)} aria-valuemin={0} aria-valuemax={100} className="h-1 rounded-full bg-[#e0e8e4]"><div className="h-full rounded-full bg-teal-600" style={{width:`${camera.progress*100}%`}}/></div>}
     </div>
     <div ref={wrapper} className="relative mt-4 overflow-hidden rounded-xl border border-[#dfe7eb] bg-[#f9fbfc]">
-      <svg ref={svg} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{width:"100%",height:340,touchAction:"none",display:"block"}} role="img" aria-label="ระนาบ XY แสดงตำแหน่งวัตถุ A และ B เทียบพื้นโลก" onPointerMove={moveDrag} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}>
-        <SceneArtwork scene={scene} width={width} height={height} scale={scale} camera={camera.position} medium={medium} time={time}/>
+      <svg ref={svg} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{width:"100%",height:340,touchAction:"none",display:"block",cursor:"grab"}} role="img" aria-label="ระนาบ XY แสดงตำแหน่งวัตถุ A และ B เทียบพื้นโลก" onPointerDown={startPan} onPointerMove={movePointer} onPointerUp={endPointer} onPointerCancel={endPointer} onLostPointerCapture={endPointer}>
+        <SceneArtwork scene={scene} width={width} height={height} scale={scale} camera={center} medium={medium} time={time}/>
         {showGrid&&<g opacity={scene==="road"?.8:1}>
         {gridX.map(x=>{const lineX=screen({x,y:0}).x;return <g key={`x${x}`}><line x1={lineX} x2={lineX} y1={0} y2={height} stroke={x===0?"#9aaebd":"#e3eaef"} strokeWidth={x===0?1.5:1}/>{x!==0&&Math.round(x/step)%2===0&&<text x={lineX+3} y={Math.max(16,Math.min(height-25,worldOrigin.y+14))} fontSize={10} fill="#708396">{Number(x.toFixed(4))}</text>}</g>;})}
         {gridY.map(y=>{const lineY=screen({x:0,y}).y;return <g key={`y${y}`}><line x1={0} x2={width} y1={lineY} y2={lineY} stroke={y===0?"#9aaebd":"#e3eaef"} strokeWidth={y===0?1.5:1}/>{y!==0&&Math.round(y/step)%2===0&&<text x={Math.max(4,Math.min(width-28,worldOrigin.x+4))} y={lineY-4} fontSize={10} fill="#708396">{Number(y.toFixed(4))}</text>}</g>;})}
         <text x={width-38} y={Math.max(14,Math.min(height-8,worldOrigin.y-8))} fill="#536b7c" fontSize={12}>xG (m)</text><text x={Math.max(5,Math.min(width-36,worldOrigin.x+8))} y={15} fill="#536b7c" fontSize={12}>yG (m)</text>{worldOrigin.x>=0&&worldOrigin.x<=width&&worldOrigin.y>=0&&worldOrigin.y<=height&&<text x={worldOrigin.x+5} y={worldOrigin.y+13} fill="#708396" fontSize={10}>O</text>}</g>}
-        {camera.frame!=="ground"&&<g aria-label="Camera origin" opacity={.75}><circle cx={cx} cy={cy} r={8} stroke="#8195a5" strokeDasharray="2 3" fill="none"/><path d={`M ${cx-13} ${cy} h5 M ${cx+8} ${cy} h5 M ${cx} ${cy-13} v5 M ${cx} ${cy+8} v5`} stroke="#8195a5" strokeWidth={1.1}/></g>}
+        {camera.frame!=="ground"&&<g aria-label="Camera origin" opacity={.75} transform={`translate(${cameraMarker.x} ${cameraMarker.y})`} pointerEvents="none"><circle r={8} stroke="#8195a5" strokeDasharray="2 3" fill="none"/><path d="M -13 0 h5 M 8 0 h5 M 0 -13 v5 M 0 8 v5" stroke="#8195a5" strokeWidth={1.1}/></g>}
         {ids.map(id=>{const start=screen(motion[id].initial),end=screen(positionAt(motion[id],time,medium));return <g key={id}><circle cx={start.x} cy={start.y} r={4} fill="none" stroke={colors[id]} strokeOpacity={.65}/><line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={colors[id]} strokeWidth={1.5} strokeOpacity={.65} strokeDasharray="4 5"/></g>;})}
         {visibleVectors.ground&&<g pointerEvents="none"><circle cx={groundAnchor.x} cy={groundAnchor.y} r={3.5} fill={colors.ground}/><VelocityVector id="ground" origin={groundAnchor} velocity={velocities.ground} scale={vectorScale} components={components}/><text x={Math.max(8,Math.min(width-115,groundAnchor.x-12))} y={groundAnchor.y-13} fill={colors.ground} fontSize={12} fontWeight={500} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke">Ground · {format(speedOf("ground"))} m/s</text></g>}
         {activeFlow&&visibleVectors.medium&&<g pointerEvents="none"><circle cx={mediumAnchor.x} cy={mediumAnchor.y} r={3.5} fill={colors.medium}/><VelocityVector id="medium" origin={mediumAnchor} velocity={velocities.medium} scale={vectorScale} components={components}/><text x={Math.max(8,Math.min(width-115,mediumAnchor.x-12))} y={mediumAnchor.y-13} fill={colors.medium} fontSize={12} fontWeight={500} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke">{mediumLabel} · {format(speedOf("medium"))} m/s</text></g>}
@@ -135,8 +196,15 @@ export function RelativeMotionLab({initialPreset="relative-motion"}:{initialPres
         {ids.map(id=>{const point=screen(positionAt(motion[id],time,medium)),label=`${id} · ${format(speedOf(id))} m/s`;if(point.x<0||point.x>width||point.y<0||point.y>height)return null;return <text key={id} x={Math.max(49,Math.min(width-49,point.x))} y={Math.max(16,Math.min(height-20,id==="A"?point.y-26:point.y+30))} textAnchor="middle" fontSize={12} fontWeight={600} fill={colors[id]} stroke="#f9fbfc" strokeWidth={4} paintOrder="stroke" pointerEvents="none">{label}</text>;})}
       </svg>
       {showGrid&&<div className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-slate-500">Grid: {step} m</div>}
-      <button type="button" onClick={fit} className="absolute right-2 top-2 rounded-md border bg-white px-2.5 py-1.5 text-xs text-slate-600 shadow-sm">Fit objects</button>
       {outOfView&&<div role="status" className="absolute bottom-2 right-2 rounded bg-white/95 px-2 py-1 text-[11px] text-amber-800">วัตถุออกนอกจอ · กด Fit objects</div>}
+    </div>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="max-w-60 text-[11px] text-slate-500">Drag background to pan · Scroll or pinch to zoom. View changes do not affect frame velocity.</p>
+      <div className="flex flex-wrap justify-end gap-1 text-xs text-slate-600">
+        <button type="button" aria-label="Zoom out" onClick={()=>setView(v=>zoomViewport(v,1.25,{x:0,y:0},baseScale))} className="rounded-md border bg-white px-3 py-1.5 shadow-sm">−</button>
+        <button type="button" aria-label="Zoom in" onClick={()=>setView(v=>zoomViewport(v,.8,{x:0,y:0},baseScale))} className="rounded-md border bg-white px-3 py-1.5 shadow-sm">+</button>
+        <button type="button" onClick={()=>setView(DEFAULT_VIEWPORT)} aria-label="Reset view" className="rounded-md border bg-white px-2 py-1.5 shadow-sm">Reset view</button>
+        <button type="button" onClick={fit} className="rounded-md border bg-white px-2 py-1.5 shadow-sm">Fit objects</button>
+      </div>
     </div>
     {!teaching&&<div className="mt-3 rounded-lg border border-[#dfe7eb] p-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2"><strong>Velocity vectors</strong><div className="flex flex-wrap gap-x-3 gap-y-2">{availableVectors.map(id=><label key={id} className="inline-flex items-center gap-1" style={{color:colors[id]}}><input type="checkbox" aria-label={`Show ${frameLabel(id)} vector`} checked={visibleVectors[id]} onChange={e=>setVisibleVectors(prev=>({...prev,[id]:e.target.checked}))}/>{id==="medium"?mediumLabel:frameLabel(id)}</label>)}<label className="inline-flex items-center gap-1"><input type="checkbox" aria-label="Show vector components" checked={components} onChange={e=>setComponents(e.target.checked)}/>องค์ประกอบ x, y</label></div></div>
