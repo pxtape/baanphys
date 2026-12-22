@@ -14,4 +14,11 @@ describe("Visual Lab lesson attachment",()=>{
     expect(parseVisualInstructions(formatVisualInstructions("","spinning-top"))).toEqual({instructions:"",visualId:"spinning-top"});
     expect(getVisual("unknown")).toBeUndefined();
   });
+  it("stores a particular relative-motion start scenario using the existing lesson metadata",()=>{
+    const id="relative-motion-river";
+    const stored=formatVisualInstructions("Try the exercise",id);
+    expect(parseVisualInstructions(stored)).toEqual({instructions:"Try the exercise",visualId:id});
+    expect(getVisual(id)?.chapter).toBe("Kinematics");
+    expect(getVisual("relative-motion")?.title).toBe("Relative Motion");
+  });
 });
