@@ -2,7 +2,7 @@ import {fireEvent,render,screen,within,cleanup} from "@testing-library/react";
 import {afterEach,expect,it} from "vitest";
 import {RelativeMotionLab} from "./RelativeMotionLab";
 import {VisualLab} from "./VisualLab";
-import {sceneryOffset} from "./RelativeMotionScene";
+import {sceneryOffset,roadGeometry} from "./RelativeMotionScene";
 
 afterEach(cleanup);
 it("updates coordinates from the time slider and resets to the edited initial state",()=>{
@@ -157,4 +157,42 @@ it("pans and zooms independently of the physical frame, time and relative coordi
   touch("pointerup",2,280,100);touch("pointerup",1,120,100);
   expect(body.getAttribute("transform")).not.toBe(start);
   expect(screen.getByText("v camera = (5.00, 0.00) m/s")).toBeInTheDocument();
+});
+
+it("draws a single world-fixed road instead of repeating the road vertically",()=>{
+  render(<RelativeMotionLab initialPreset="relative-motion-opposite"/>);
+  expect(screen.getAllByTestId("road-surface")).toHaveLength(1);
+  expect(screen.getByRole("img").querySelector("pattern")).toBeNull();
+  expect(screen.getByTestId("road-centerline")).toBeInTheDocument();
+  expect(screen.getByRole("combobox",{name:"Scenario"}).querySelector('option[value="relative-motion-train"]')).toBeNull();
+  const phase=sceneryOffset({x:5,y:2},{x:0,y:0},0,5,640,340);
+  const road=roadGeometry(phase,5);
+  expect(road.center).toBe(180);
+  expect(road.top).toBe(140);
+  expect(road.height).toBe(80);
+  expect(road.dash).toBe(20);
+  expect(road.dashOffset).toBe(-15);
+});
+it("renders both trails through a frame transition and allows independent toggles",()=>{
+  render(<RelativeMotionLab/>);
+  const clock=screen.getByRole("slider",{name:"Simulation time"});
+  fireEvent.change(clock,{target:{value:"1"}});
+  fireEvent.click(screen.getByRole("button",{name:/^A$/}));
+  fireEvent.change(clock,{target:{value:"2"}});
+  const ground=screen.getByTestId("ground-path-B");
+  expect(ground.querySelector("line")).toHaveAttribute("stroke-dasharray","6 5");
+  const trace=screen.getByTestId("camera-path-B").querySelector("polyline")!;
+  const points=trace.getAttribute("points")!.split(" ");
+  expect(points.length).toBeGreaterThan(10);
+  const end=points[points.length-1].split(",").map(Number);
+  expect(Number(ground.querySelector("line")!.getAttribute("x2"))).toBeCloseTo(end[0]);
+  expect(Number(ground.querySelector("line")!.getAttribute("y2"))).toBeCloseTo(end[1]);
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show ground path"}));
+  expect(screen.queryByTestId("ground-path-B")).not.toBeInTheDocument();
+  expect(screen.getByTestId("camera-path-B")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show camera path"}));
+  expect(screen.queryByTestId("camera-path-B")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Teaching view"}));
+  fireEvent.click(screen.getByRole("checkbox",{name:"Show ground path"}));
+  expect(screen.getByTestId("ground-path-A")).toBeInTheDocument();
 });
