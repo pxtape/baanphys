@@ -49,7 +49,7 @@ export function rebaseMotion(motion:GroundMotion,time:number,medium:Vector2=ZERO
 }
 export const roundPosition=(v:number)=>Math.round(v*10)/10;
 
-export type ReferenceFrame = "ground"|ObjectId;
+export type ReferenceFrame = "ground"|"medium"|ObjectId;
 export type CameraMode = "velocity"|"center";
 export type CameraState = {position:Vector2;velocity:Vector2;frame:ReferenceFrame;progress:number};
 export type CameraTransition = {start:number;duration:number;from:CameraState;frame:ReferenceFrame;velocity:Vector2;correction:Vector2};
@@ -79,11 +79,28 @@ export function cameraAt(origin:CameraState,transitions:CameraTransition[],time:
 export function switchCamera(origin:CameraState,transitions:CameraTransition[],motion:GroundMotion,start:number,duration:number,frame:ReferenceFrame,mode:CameraMode,medium:Vector2=ZERO_VELOCITY):CameraTransition[] {
   duration=Math.max(.1,duration);
   const from=cameraAt(origin,transitions,start);
-  const velocity=frame==="ground"?ZERO_VELOCITY:groundVelocity(motion[frame],medium);
-  const target=frame==="ground"?{x:0,y:0}:positionAt(motion[frame],start+duration,medium);
+  const velocity=frame==="ground"?ZERO_VELOCITY:frame==="medium"?medium:groundVelocity(motion[frame],medium);
+  const target=frame==="ground"?{x:0,y:0}:frame==="medium"?scale(medium,start+duration):positionAt(motion[frame],start+duration,medium);
   const velocityOnlyEnd=add(from.position,scale(add(from.velocity,velocity),duration/2));
   const correction=mode==="center"?relativeVelocity(target,velocityOnlyEnd):{x:0,y:0};
   return [...transitions.filter(t=>t.start<start),{start,duration,from,frame,velocity,correction}];
+}
+
+// A display-only viewport offset (metres) and radius are independent of physical
+// camera history. Pan or zoom never changes the observer's velocity.
+export type MotionViewport={offset:Vector2;radius:number};
+export const DEFAULT_VIEWPORT:MotionViewport={offset:{x:0,y:0},radius:30};
+export function panViewport(view:MotionViewport,pixels:Vector2,baseScale:number):MotionViewport{
+  const k=view.radius/baseScale;
+  return {...view,offset:{x:view.offset.x-pixels.x*k,y:view.offset.y+pixels.y*k}};
+}
+export function zoomViewport(view:MotionViewport,factor:number,anchor:Vector2,baseScale:number):MotionViewport{
+  const radius=Math.max(2,Math.min(20000,view.radius*factor));
+  const change=(view.radius-radius)/baseScale;
+  return {radius,offset:{x:view.offset.x+anchor.x*change,y:view.offset.y-anchor.y*change}};
+}
+export function viewportCenter(camera:Vector2,view:MotionViewport):Vector2{
+  return add(camera,view.offset);
 }
 
 export type VectorId=ObjectId|"ground"|"medium";
