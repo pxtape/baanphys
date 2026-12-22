@@ -77,3 +77,18 @@ describe("dynamic camera",()=>{
     const replaced=switchCamera(GROUND_CAMERA,next,DEFAULT_MOTION,1,2,"ground","center");expect(replaced).toHaveLength(2);expect(replaced[1].start).toBe(1);
   });
 });
+
+describe("uniform fluid motion",()=>{
+  it("adds medium velocity only for a medium-referenced object",()=>{
+    const medium={x:2,y:1};
+    const motion={...DEFAULT_MOTION,A:{...DEFAULT_MOTION.A,speedBasis:"medium" as const}};
+    expect(groundVelocity(DEFAULT_MOTION.A,medium)).toEqual({x:5,y:0});
+    expect(groundVelocity(motion.A,medium)).toEqual({x:7,y:1});
+    expect(positionAt(motion.A,2,medium)).toEqual({x:-2,y:7});
+    const history=switchCamera(GROUND_CAMERA,[],motion,0,4,"A","center",medium);
+    const camera=cameraAt(GROUND_CAMERA,history,4);
+    expect(camera.position).toEqual(positionAt(motion.A,4,medium));
+    expect(camera.velocity).toEqual({x:7,y:1});
+    expect(frameVelocities(motion,camera.velocity,medium).medium).toEqual({x:-5,y:0});
+  });
+});
